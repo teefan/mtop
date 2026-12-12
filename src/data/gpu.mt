@@ -76,7 +76,9 @@ extending GpuState:
         else if this.streaming:
             this.consume_stream()
         else if this.countdown <= 0:
-            let _ = query_nvidia_once(ref_of(this))
+            if not query_nvidia_once(ref_of(this)):
+                this.vendor = GpuVendor.none
+                return
             this.countdown = 10
         this.countdown -= 1
         this.utilization_history.push(this.utilization)
@@ -107,10 +109,14 @@ extending GpuState:
                 var error = failure.error
                 error.release()
                 this.streaming = false
+                if not this.valid:
+                    this.vendor = GpuVendor.none
             Result.success as payload:
                 var result = payload.value
                 if result.closed:
                     this.streaming = false
+                    if not this.valid:
+                        this.vendor = GpuVendor.none
                 if result.data.len() > 0:
                     this.stream_buffer.append(result.data.as_str())
                     this.consume_stream_lines()

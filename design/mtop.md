@@ -23,7 +23,7 @@ resize.
 
 | btop feature | MTop v0.1 | Notes |
 |---|---|---|
-| Total CPU graph | Yes | 120 s history, gradient area, hover readout |
+| Total CPU graph | Yes | 60 s history, pixel area, no hover readout yet |
 | Per-core usage | Yes | Responsive heat grid, max/avg labels |
 | CPU model, frequency | Yes | `/proc/cpuinfo`, `/sys/.../cpufreq` |
 | CPU temperature | Yes | hwmon `coretemp`/`k10temp`/`zenpower`, thermal-zone fallback |
@@ -181,7 +181,6 @@ is 960×640.
 | Mouse wheel over process table | Scroll |
 | Click process row | Select + inspector |
 | Click column header | Sort by that column; second click reverses |
-| Double-click process row | Toggle details focus |
 | `Up` / `Down` | Move selection |
 | `Page Up` / `Page Down` | Move one screen |
 | `Home` / `End` | First / last process |
@@ -190,10 +189,10 @@ is 960×640.
 | `T` | Toggle process tree |
 | `Space` | Pause/resume process list |
 | `/` or `F` | Focus filter |
-| `Esc` | Cancel filter, close overlay, or quit |
+| `Esc` | Close the overlay, or clear/focus-out the filter |
 | `K` | Open signal menu for selected PID |
 | `N` | Cycle network interface |
-| `F1` / `?` | Help |
+| `F1` | Help |
 | `O` / `F2` | Options |
 | `Q` | Quit |
 | Window close | Quit |

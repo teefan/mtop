@@ -29,10 +29,11 @@ public function header(
 
     var identity_buffer: str_buffer[192]
     identity_buffer.assign(snapshot.system.hostname.as_str())
-    identity_buffer.append("  ·  ")
-    identity_buffer.append(snapshot.system.os_name.as_str())
-    identity_buffer.append("  ·  ")
-    identity_buffer.append(snapshot.system.kernel.as_str())
+    if bounds.width >= 1300.0:
+        identity_buffer.append("  ·  ")
+        identity_buffer.append(snapshot.system.os_name.as_str())
+        identity_buffer.append("  ·  ")
+        identity_buffer.append(snapshot.system.kernel.as_str())
     font.draw(
         font.TextSize.sm,
         identity_buffer.as_str(),

@@ -113,6 +113,9 @@ extending ThemeLibrary:
         this.names.push(string.String.from_str(name))
         this.paths.push(string.String.from_str(file))
 
+    public function has(name: str) -> bool:
+        return this.contains(name)
+
     function contains(name: str) -> bool:
         var index: ptr_uint = 0
         while index < this.names.len():

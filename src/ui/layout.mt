@@ -28,14 +28,17 @@ public function compute(width: int, height: int) -> Layout:
     let compact = width < 1280 or height < 780
 
     if compact:
-        ## CPU on top, memory below it, then net/disk, then processes.  The
-        ## process table gets the largest share because it is the interactive
-        ## surface.
-        let cpu_h = content_height * 0.26
-        let mem_h = content_height * 0.20
-        let net_h = content_height * 0.17
-        let proc_h = content_height - cpu_h - mem_h - net_h - gap * 3.0
-        let half = (content_width - gap) / 2.0
+        ## Two columns: CPU/MEM on the left, NET/DISK on the right, processes
+        ## across the bottom.  The process table is the interactive surface, so
+        ## it gets the largest share.
+        let top_h = content_height * 0.46
+        let proc_h = content_height - top_h - gap
+        let left_w = (content_width - gap) * 0.60
+        let right_w = content_width - left_w - gap
+        let cpu_h = top_h * 0.56
+        let mem_h = top_h - cpu_h - gap
+        let net_h = top_h * 0.48
+        let disk_h = top_h - net_h - gap
         return Layout(
             width = width,
             height = height,
@@ -44,23 +47,22 @@ public function compute(width: int, height: int) -> Layout:
             footer = rect(
                 margin, height - footer_h, content_width, footer_h - 4.0
             ),
-            cpu = rect(margin, content_top, content_width, cpu_h),
-            memory = rect(margin, content_top + cpu_h + gap, content_width, mem_h),
+            cpu = rect(margin, content_top, left_w, cpu_h),
+            memory = rect(
+                margin, content_top + cpu_h + gap, left_w, mem_h
+            ),
             network = rect(
-                margin,
-                content_top + cpu_h + mem_h + gap * 2.0,
-                half,
-                net_h,
+                margin + left_w + gap, content_top, right_w, net_h
             ),
             disks = rect(
-                margin + half + gap,
-                content_top + cpu_h + mem_h + gap * 2.0,
-                half,
-                net_h,
+                margin + left_w + gap,
+                content_top + net_h + gap,
+                right_w,
+                disk_h,
             ),
             processes = rect(
                 margin,
-                content_top + cpu_h + mem_h + net_h + gap * 3.0,
+                content_top + top_h + gap,
                 content_width,
                 proc_h,
             ),

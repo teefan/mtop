@@ -67,7 +67,7 @@ report is in [`design/feasibility.md`](design/feasibility.md).
 | `Space` | Pause or resume the process list |
 | `K` | Signal menu for the selected PID |
 | `N` | Next network interface |
-| `F1` / `?` | Help |
+| `F1` | Help |
 | `O` / `F2` | Options |
 | `Q` | Quit |
 
@@ -175,6 +175,28 @@ Process identity strings are cached per PID; a steady-state sample rereads only
 `/proc/<pid>/stat` with a fixed buffer (no libuv, no heap allocation per PID).
 That is why the steady-state sample is 4–9 ms with ~600 processes.
 
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `src/main.mt` | CLI, window flags, `std.app` entry |
+| `src/app.mt` | Sampling clock, input edges, layout, overlays, screenshot, exit |
+| `src/view.mt` | Selection, scroll, filter, sort, overlay, inspector cache |
+| `src/config.mt` | `key=value` persistence with unknown-key preservation |
+| `src/history.mt` | Fixed-capacity float history |
+| `src/format.mt` | Bytes, rates, durations, percentages, temperatures |
+| `src/sys.mt` | `statvfs`, `kill`, page size, clock ticks, fast file read |
+| `src/c/linux.mt` | The entire raw Linux ABI surface |
+| `src/data/` | `/proc` and `/sys` parsers, per-domain state, the snapshot |
+| `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
+| `tests/` | 7 files / 33 tests: parsers, format, history, proc, theme, config, real `/proc` |
+| `design/mtop.md` | Parity matrix, architecture, visual and data design |
+| `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
+| `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
+| `scripts/ui-tour.sh` | Hidden screenshots and 1,800-frame soak |
+| `test.sh` / `play.sh` | Fast gate / build and launch |
+| `toolchain.env` | Pinned Milk Tea 0.29.9 |
+
 ## Themes
 
 MTop reads the same theme files as btop and bpytop:
@@ -213,7 +235,7 @@ ring behaviour, sorting/filtering/tree rows, btop theme parsing, config round
 trips, and a real two-sample `/proc` integration run.
 
 The UI tour is hidden-window only. It captures main, help, options, signal,
-filter, and tree screens; then runs an 1,800-frame soak and fails if a
+filter, and tree screens; then runs a 1,800-frame soak and fails if a
 steady-state sample exceeds the 40 ms budget. `MTOP_DOCS=1` refreshes the images
 under `docs/`.
 

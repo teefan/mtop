@@ -58,14 +58,17 @@ extending App:
     public static function create(settings: config.Config, settings_path: str) -> App:
         var themes = theme.ThemeLibrary.create()
         themes.reload()
+        var initial_theme = settings.theme.as_str()
+        if not themes.has(initial_theme):
+            initial_theme = "mtop"
         var app = App(
             snapshot = sample.Snapshot.create(),
             view = view.State.create(),
             config = settings,
             config_path = string.String.from_str(settings_path),
             themes = themes,
-            palette = themes.theme_for(settings.theme.as_str()),
-            theme_name = string.String.from_str(settings.theme.as_str()),
+            palette = themes.theme_for(initial_theme),
+            theme_name = string.String.from_str(initial_theme),
             layout = layout.compute(WINDOW_W, WINDOW_H),
             clock = 0.0,
             last_sample_clock = -1000.0,
@@ -248,9 +251,6 @@ extending App:
                 this.view.overlay = view.Overlay.signal
         if input.just_pressed(rl.KeyboardKey.KEY_N):
             this.snapshot.network.next_interface()
-        if input.just_pressed(rl.KeyboardKey.KEY_C):
-            ## Placeholder reserved for the graph style cycle.
-            pass
 
         let visible = procs_ui.visible_rows_for(
             this.layout.processes, ref_of(this.view)
@@ -643,7 +643,6 @@ public function latch(snapshot: ref[inp.InputSnapshot], dt: double) -> void:
     snapshot.set_key(rl.KeyboardKey.KEY_S, rl.is_key_down(rl.KeyboardKey.KEY_S))
     snapshot.set_key(rl.KeyboardKey.KEY_K, rl.is_key_down(rl.KeyboardKey.KEY_K))
     snapshot.set_key(rl.KeyboardKey.KEY_N, rl.is_key_down(rl.KeyboardKey.KEY_N))
-    snapshot.set_key(rl.KeyboardKey.KEY_C, rl.is_key_down(rl.KeyboardKey.KEY_C))
     snapshot.set_key(rl.KeyboardKey.KEY_F, rl.is_key_down(rl.KeyboardKey.KEY_F))
     snapshot.set_key(rl.KeyboardKey.KEY_HOME, rl.is_key_down(rl.KeyboardKey.KEY_HOME))
     snapshot.set_key(rl.KeyboardKey.KEY_END, rl.is_key_down(rl.KeyboardKey.KEY_END))

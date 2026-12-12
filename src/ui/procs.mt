@@ -353,13 +353,15 @@ function header_label(
     reverse: bool,
 ) -> void:
     let color = if active: palette.accent else: palette.muted
-    let prefix = if active and reverse: "▼ " else: "  "
     var text_buffer: str_buffer[16]
-    text_buffer.assign(label)
-    if active and not reverse:
-        text_buffer.assign("▲ ")
+    if active:
+        if reverse:
+            text_buffer.assign("▼ ")
+        else:
+            text_buffer.assign("▲ ")
         text_buffer.append(label)
-    let _ = prefix
+    else:
+        text_buffer.assign(label)
     draw.text_fitted(font.TextSize.xs, text_buffer.as_str(), x, y, width - 4.0, color)
 
 

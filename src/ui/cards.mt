@@ -87,11 +87,19 @@ public function cpu_card(
             freq_buffer.as_str(),
         )
 
-    ## Total graph.
-    let graph_height = clamp_float(content.height * 0.34, 48.0, 110.0)
+    ## Total graph.  The card adapts to a short compact column: the graph gets
+    ## whatever is left, and the core grid only appears when it can breathe.
+    let graph_top = content.y + 58.0
+    let available = content.y + content.height - graph_top
+    if available < 18.0:
+        return
+    let show_cores = available > 96.0
+    var graph_height = clamp_float(available, 24.0, 110.0)
+    if show_cores:
+        graph_height = clamp_float(available - 52.0, 48.0, 110.0)
     let graph_bounds = layout.rect(
         content.x,
-        content.y + 62.0,
+        graph_top,
         content.width,
         graph_height,
     )
@@ -105,6 +113,7 @@ public function cpu_card(
         palette.cpu_hi,
         int<-graph_bounds.width,
         window_samples(graph_seconds, snapshot.interval_seconds),
+        100.0,
     )
     var peak_buffer: str_buffer[32]
     format.format_percent(ref_of(peak_buffer), peak, 0)
@@ -112,12 +121,15 @@ public function cpu_card(
         font.TextSize.xs,
         peak_buffer.as_str(),
         graph_bounds.x + graph_bounds.width,
-        graph_bounds.y - 12.0,
+        graph_bounds.y + 2.0,
         80.0,
         palette.dim,
     )
+
+    if not show_cores:
+        return
     ## Core heat grid.
-    let core_top = graph_bounds.y + graph_bounds.height + 14.0
+    let core_top = graph_bounds.y + graph_bounds.height + 10.0
     let core_bottom = content.y + content.height
     if core_bottom - core_top < 22.0:
         return
@@ -220,8 +232,12 @@ public function memory_card(
     )
 
     ## Used bar.
-    let used_bar = layout.rect(content.x, content.y + 44.0, content.width, 10.0)
+    let bar_y = content.y + 38.0
+    let used_bar = layout.rect(content.x, bar_y, content.width, 8.0)
     draw.meter(palette, used_bar, memory.used_percent / 100.0, palette.mem_used)
+
+    if content.height < 92.0:
+        return
 
     ## Available bar split into cached and free.
     var free_width = 0.0
@@ -231,7 +247,7 @@ public function memory_card(
         let available_ratio = double<-memory.available / double<-memory.total
         cached_width = content.width * float<-cached_ratio
         free_width = content.width * float<-available_ratio
-    let avail_bar = layout.rect(content.x, content.y + 58.0, content.width, 6.0)
+    let avail_bar = layout.rect(content.x, bar_y + 14.0, content.width, 5.0)
     rl.draw_rectangle_rounded(avail_bar, 0.5, 8, palette.meter_bg)
     if cached_width > 0.0:
         rl.draw_rectangle_rounded(
@@ -257,6 +273,9 @@ public function memory_card(
             8,
             theme.dimmed(palette.mem_free, 200),
         )
+
+    if content.height < 148.0:
+        return
 
     ## Legend.
     var legend_y = content.y + 74.0
@@ -313,8 +332,7 @@ public function memory_card(
     )
 
     ## Swap and GPU at the bottom, when there is room.
-    var bottom = content.y + content.height
-    if memory.swap_total > 0 and bottom - (legend_y + 26.0) > 20.0:
+    if memory.swap_total > 0 and content.height > 210.0:
         let swap_y = legend_y + 28.0
         var swap_left: str_buffer[32]
         var swap_total: str_buffer[32]
@@ -331,8 +349,6 @@ public function memory_card(
             memory.swap_percent / 100.0,
             palette.warn,
         )
-        bottom = swap_y + 16.0
-    let _ = bottom
 
     if snapshot.gpu.valid and content.height > 250.0:
         let gpu_y = content.y + content.height - 18.0
@@ -448,6 +464,39 @@ public function network_card(
                 false,
                 window_samples(graph_seconds, snapshot.interval_seconds),
             )
+
+
+function draw_compact_rate(
+    palette: theme.Theme,
+    x: float,
+    y: float,
+    width: float,
+    label: str,
+    rate: double,
+    session: ulong,
+    accent: rl.Color,
+    download: bool,
+) -> void:
+    var arrow = "↓"
+    if not download:
+        arrow = "↑"
+    font.draw(font.TextSize.xs, arrow, x, y + 3.0, accent)
+    font.draw(font.TextSize.xs, label, x + 14.0, y + 3.0, palette.muted)
+    var rate_buffer: str_buffer[32]
+    format.format_rate(ref_of(rate_buffer), rate)
+    font.draw(font.TextSize.sm, rate_buffer.as_str(), x + 68.0, y + 1.0, palette.text)
+    var session_buffer: str_buffer[48]
+    var transfer_buffer: str_buffer[32]
+    format.format_transfer(ref_of(transfer_buffer), session)
+    session_buffer.assign_format(f"total #{transfer_buffer.as_str()}")
+    draw.text_right(
+        font.TextSize.xs,
+        session_buffer.as_str(),
+        x + width,
+        y + 3.0,
+        170.0,
+        palette.dim,
+    )
 
 
 function draw_rate_block(

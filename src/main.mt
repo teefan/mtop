@@ -126,9 +126,21 @@ function main(args: span[str]) -> int:
         frame_buffer.assign_format(f"#{screenshot_frame}")
         let _ = env.set("MT_MTOP_SCREENSHOT_FRAME", frame_buffer.as_str(), 1)
 
-    var app_config = sapp.AppConfig.create(
-        mtop.WINDOW_W, mtop.WINDOW_H, "MTop"
-    )
+    var window_w = mtop.WINDOW_W
+    var window_h = mtop.WINDOW_H
+    match env.get("MT_MTOP_WINDOW_W"):
+        Option.some as value:
+            if value.value.len > 0:
+                window_w = libc.parse_int(value.value)
+        Option.none:
+            pass
+    match env.get("MT_MTOP_WINDOW_H"):
+        Option.some as value:
+            if value.value.len > 0:
+                window_h = libc.parse_int(value.value)
+        Option.none:
+            pass
+    var app_config = sapp.AppConfig.create(window_w, window_h, "MTop")
     app_config.env_var = "MT_MTOP_SMOKE_FRAMES"
     app_config.fixed_dt = 1.0 / 60.0
     app_config.target_fps = 60

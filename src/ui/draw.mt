@@ -144,6 +144,7 @@ public function area_graph(
     high: rl.Color,
     columns: int,
     limit: int = 0,
+    color_scale: float = 0.0,
 ) -> void:
     if bounds.width < 2.0 or bounds.height < 2.0:
         return
@@ -191,8 +192,15 @@ public function area_graph(
             ratio = 0.0
         if ratio > 1.0:
             ratio = 1.0
+        var color_ratio = ratio
+        if color_scale > 0.0:
+            color_ratio = value / color_scale
+            if color_ratio < 0.0:
+                color_ratio = 0.0
+            if color_ratio > 1.0:
+                color_ratio = 1.0
         let top = bounds.y + bounds.height - bounds.height * ratio
-        let color = theme.mix(low, high, ratio)
+        let color = theme.mix(low, high, color_ratio)
         rl.draw_rectangle_rec(
             layout.rect(pixel_x, top, 1.0, bounds.y + bounds.height - top),
             theme.dimmed(color, 210),
@@ -200,6 +208,9 @@ public function area_graph(
         pixel_x += 1.0
 
     ## A 1.5 px leading line makes the newest sample readable at a glance.
+    var line_color = high
+    if color_scale > 0.0:
+        line_color = theme.heat(palette, samples.last())
     var previous = rl.Vector2(x = bounds.x, y = bounds.y + bounds.height)
     var has_previous = false
     var column: int = 0
@@ -216,7 +227,7 @@ public function area_graph(
             y = bounds.y + bounds.height - bounds.height * ratio,
         )
         if has_previous:
-            rl.draw_line_ex(previous, point, 1.5, high)
+            rl.draw_line_ex(previous, point, 1.5, line_color)
         previous = point
         has_previous = true
         column += 1
