@@ -16,8 +16,9 @@ terminal.*
 ![MTop 3D mainboard](docs/mainboard.png)
 
 *The 3D mainboard (`M`): a wireframe CPU package with one hot die per core,
-DIMM bars that fill with memory, a PCIe card with live fans, M.2 sticks, and
-packets flowing along the network and storage traces.*
+real DIMM slots, a PCIe card with a live SM-lane die and fans, M.2 and SATA
+drive cages, external USB enclosures with fill gauges, and packets flowing
+along the network and storage traces.*
 
 ## Why another monitor?
 
@@ -42,18 +43,28 @@ report is in [`design/feasibility.md`](design/feasibility.md).
 
 - **CPU** — total and per-core usage, model, frequency, package temperature,
   load averages, uptime, 60 s history, per-core heat grid.
-- **Memory** — used / available / cached / free, swap, stacked meters.
+- **Memory** — used / available / cached / free, swap, stacked meters; real
+  DIMM slot and module counts (including empty sockets) from the udev DMI
+  database. Each populated stick has eight memory packages per face; the
+  package windows fill progressively with total usage, plus a thin top gauge
+  for the overall level.
 - **Network** — per-interface download/upload rates, session totals, auto-scale
   graphs, IPv4 address, `N` cycles interfaces.
-- **Disks** — real mounts only, capacity bars, aggregate and per-mount I/O.
+- **Disks** — real mounts only, capacity bars, aggregate and per-mount I/O;
+  internal M.2/SATA and external USB drive cages with fill gauges on the 3D
+  board.
 - **Processes** — CPU, memory, user, state, threads, command; sortable columns;
   live filter; tree view with collapsible nodes; pause; inspector with parent,
   nice, start time, RSS/VSZ, disk I/O, executable, and signals.
-- **GPU** — NVIDIA via a one-second `nvidia-smi` stream; AMD via sysfs.
+- **GPU** — NVIDIA via a one-second `nvidia-smi` stream; AMD via sysfs; a lit
+  SM-activity die (aggregate utilization; the lane layout is schematic), VRAM
+  activity, NVENC/NVDEC tiles, board power, and real fan speed on the 3D board.
 - **3D mainboard** — a virtual board built from Raylib primitives: wireframe
-  CPU package with one heat-colored die per core, four filling DIMM bars,
-  GPU with spinning fans, M.2 sticks, chipset fan, and animated network/storage
-  packets. Drag to orbit, wheel to zoom, hover a component for live details.
+  CPU package with one heat-colored die per core, real DIMM slots, a GPU die
+  with aggregate SM lanes and VRAM activity, populated/empty M.2 and SATA
+  drive cages, external USB enclosures with fill gauges, chipset fan, and
+  animated network/storage packets. Drag to orbit, wheel to zoom, hover a
+  component for live details.
 - **Battery** — percentage, charge state, and time remaining in the header pill.
 - **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
   standard directories.
@@ -119,10 +130,10 @@ real POSIX signals. Everything else is read-only.
 |---|---|---|
 | ![Back](docs/mainboard-back.png) | ![Top](docs/mainboard-top.png) | ![Low](docs/mainboard-low.png) |
 
-`docs/mainboard-visible.png` is a capture of a real visible Wayland window, not
-the hidden screenshot path. The 3D path clears depth explicitly: a 2D gradient
-does not clear the depth buffer, and hidden captures use a fresh offscreen
-target, so a stale-depth regression only shows up in a real window.
+`docs/mainboard-visible.png` is a capture of a real visible X11 window (under
+Xvfb), not the hidden screenshot path. The 3D path clears depth explicitly: a
+2D gradient does not clear the depth buffer, and hidden captures use a fresh
+offscreen target, so a stale-depth regression only shows up in a real window.
 
 ## Build and run
 
@@ -174,14 +185,16 @@ steady-state maximum; `slow` counts samples over 40 ms.
 | CPU model / frequency | `/proc/cpuinfo`, `scaling_cur_freq` fallback |
 | CPU temperature | `/sys/class/hwmon/*/temp*_input` + thermal-zone fallback |
 | Memory / swap | `/proc/meminfo` |
+| DIMM slots / modules | `/run/udev/data/+dmi:id` (udev DMI database) |
 | Load / uptime | `/proc/loadavg`, `/proc/uptime` |
 | Network | `/proc/net/dev`, `/sys/class/net/*/operstate`, one `ip` call |
 | Mounts / capacity | `/proc/self/mounts`, `statvfs(3)` |
+| Drive model / bus | `/run/udev/data/b<major>:<minor>` (USB vs internal) |
 | Disk I/O | `/proc/diskstats` |
 | Processes | `/proc/<pid>/{stat,status,comm,cmdline}` |
 | Users | `/etc/passwd` |
 | Battery | `/sys/class/power_supply/BAT*/` |
-| NVIDIA GPU | `nvidia-smi -lms 1000` (streamed, non-blocking) |
+| NVIDIA GPU | `nvidia-smi -lms 1000` (streamed, non-blocking; utilization, memory, clocks, power, fan, encoder/decoder) |
 | AMD GPU | `/sys/class/drm/card*/device/` |
 
 ## Architecture
@@ -209,7 +222,9 @@ steady-state maximum; `slow` counts samples over 40 ms.
 
 Process identity strings are cached per PID; a steady-state sample rereads only
 `/proc/<pid>/stat` with a fixed buffer (no libuv, no heap allocation per PID).
-That is why the steady-state sample is 4–9 ms with ~600 processes.
+That is why the steady-state sample is 4–10 ms typical; a busy host can
+occasionally push one wall-clock sample to ~25 ms, but the 40 ms smoke gate
+still passes.
 
 ## Repository layout
 
@@ -223,10 +238,11 @@ That is why the steady-state sample is 4–9 ms with ~600 processes.
 | `src/format.mt` | Bytes, rates, durations, percentages, temperatures |
 | `src/sys.mt` | `statvfs`, `kill`, page size, clock ticks, fast file read |
 | `src/c/linux.mt` | The entire raw Linux ABI surface |
-| `src/data/` | `/proc` and `/sys` parsers, per-domain state, the snapshot |
+| `src/data/` | `/proc` and `/sys` parsers, DIMM inventory, drive grouping, the snapshot |
+| `src/data/dimm.mt` | DIMM slots/modules from the udev DMI record; no root |
 | `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
 | `src/ui/board.mt` | The 3D mainboard scene, camera, packets, HUD, hover |
-| `tests/` | 8 files / 35 tests: parsers, format, history, proc, theme, config, board math, real `/proc` |
+| `tests/` | 10 files / 43 tests: parsers, DIMM inventory, drive classification, GPU telemetry, format, history, proc, theme, config, board math, real `/proc` |
 | `design/mtop.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
@@ -269,9 +285,11 @@ mtc test tests
 MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ```
 
-Eight test files cover synthetic `/proc` fixtures, number formatting, history
-ring behaviour, sorting/filtering/tree rows, btop theme parsing, config round
-trips, 3D packet/path math, and a real two-sample `/proc` integration run.
+Ten test files cover synthetic `/proc` fixtures, DIMM inventory and drive
+classification, NVIDIA telemetry CSV (including `[N/A]` sentinels), number
+formatting, history ring behaviour, sorting/filtering/tree rows, btop theme
+parsing, config round trips, 3D packet/path and lane math, and a real
+two-sample `/proc` integration run.
 
 The UI tour is hidden-window only. It captures main, mainboard, help, options,
 signal, filter, and tree screens; then runs a 1,800-frame dashboard soak and a
@@ -285,12 +303,12 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 
 | Metric | Value |
 |---|---|
-| Steady-state sample, ~580 processes | **4.0–5.8 ms** |
+| Steady-state sample, ~630 processes | **4.5–6.6 ms** typical; 25 ms worst observed under host load |
 | First sample (identity pass) | 17–24 ms |
 | Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
 | Release binary | 2.5 MB |
 | RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
-| Tests | 8 files, 35 tests, 0 failures |
+| Tests | 10 files, 43 tests, 0 failures |
 
 ## Status
 
@@ -299,8 +317,10 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [x] Network graphs + totals + interface cycling
 - [x] Disks + per-mount I/O
 - [x] Process table, sort, filter, tree, inspector, signals, pause
-- [x] 3D mainboard: core heat, DIMM fill, fans, network/disk packets, hover
+- [x] 3D mainboard: CPU, GPU, DIMM and drive scene, packets, hover
 - [x] Battery + NVIDIA streaming + AMD sysfs
+- [x] GPU die: aggregate SM lanes, VRAM activity, NVENC/NVDEC, power, real fan
+- [x] Real DIMM slots and internal/external drive cages with fill
 - [x] btop theme import, options panel, config
 - [x] Hidden-window tour, screenshots, soak
 - [ ] Manual daily-driver pass on a real desktop

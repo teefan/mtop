@@ -1,9 +1,8 @@
 # MTop handoff
 
 **Last touched:** 2026-12-12
-**State:** v0.1 working monitor, 35 tests green, hidden-window tour green.
-Dashboard + 3D mainboard, dead code removed, docs synced, and the Milk Tea
-0.29.9 audit findings recorded.
+**State:** v0.1 working monitor, **43 tests green**, hidden-window tour and
+six-angle mainboard QA green.
 
 ## Read this first
 
@@ -25,35 +24,101 @@ MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 
 The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 
-## What works
+## What changed in this pass
 
-CPU (total/per-core/frequency/temp/load), memory/swap, network rates and
-history, disk capacity/I/O, process table with sort/filter/tree/pause, inspector
-with signals, header battery/GPU pills, btop theme import, options panel, config
-persistence, hidden smoke, screenshots, 1,800-frame dashboard + 3D soaks.
+### GPU full pass
 
-The 3D mainboard (`M`) shows a wireframe CPU package with one heat-colored die
-per core, four filling DIMM bars, a GPU with spinning fans, M.2/SATA storage,
-VRM/power connectors, and network/storage packets. Drag orbits, wheel zooms,
-`V` resets, `A` toggles auto-orbit, arrows nudge, and hovering a component
-shows a live tooltip. DIMM fills are four-face gauge panels, and the camera
-auto-fits low windows and top-down angles; angle QA is in `docs/mainboard-*.png`
-and `scripts/board-angles.sh`.
+- `src/data/gpu.mt` now streams `utilization.gpu`, `utilization.memory`,
+  memory used/total, temperature, SM/memory clocks, `power.draw`,
+  `power.limit`, `fan.speed`, and encoder/decoder utilization in one
+  `nvidia-smi -lms 1000` child. `[N/A]` becomes a sentinel the UI hides.
+- `src/ui/board.mt` draws a raised GPU die with a **32-lane aggregate SM
+  grid**, eight VRAM packages driven by memory-interface activity, NVENC and
+  NVDEC tiles, two 8-pin blocks, four power segments, and measured fan speed.
+- The die is explicitly an aggregate schematic. `nvidia-smi` exposes no
+  per-SM or per-tensor-core counters on GeForce; tensor activity is not faked.
+- The GPU hover is two lines: SM/VRAM/temp/clock, then power/fan/encoder/
+  decoder. A QA pass caught and fixed a `str_buffer` lifetime bug in it.
 
-Steady state on the development machine: **4.0–5.8 ms** per sample in release,
-~9 ms in debug, ~580 processes. First sample 17–24 ms (identity pass).
+### Storage: real drives with contents
+
+- `src/data/disk.mt` groups mounts into physical drives by base device.
+  Partitions sum; btrfs subvolumes of one device count once. udev block data
+  supplies the model and bus, and USB-SATA bridges are external from their
+  `ID_PATH` even when `ID_BUS=ata`.
+- The board draws two M.2 slots with capacity bars, a two-bay SATA cage, and
+  three external USB enclosures. Each cage is a wireframe shell with a solid
+  fill block inside; empty bays are dark cavities. Fill is gold, amber near
+  80 %, rose near 92 %.
+- Hover summaries show count, used/total, and percentage for M.2/SATA/USB.
+- Detected on this machine: 2 NVMe, 1 SATA, 3 USB. The drive probe cache avoids
+  re-reading udev records every ten-second mount rescan. Aggregate disk I/O
+  now deduplicates devices so btrfs subvolumes do not multiply the rate.
+
+### DIMM inventory and fill
+
+- `src/data/dimm.mt` reads `/run/udev/data/+dmi:id` — no root and no
+  `dmidecode` prompt. It parses `MEMORY_DEVICE_n_SIZE/LOCATOR/TYPE/SPEED_MTS`
+  and the array slot count.
+- The board draws the real slots; empty sockets show a dark cavity. Each
+  populated stick has **eight memory packages per face**. Package windows fill
+  progressively from the near end, with a thin top gauge for the total.
+- Current machine: **4 slots, 4 populated, 4 × 8 GiB DDR4-3200**. The DDR4
+  hover reports the slot/module summary.
+- Fill is the system-wide used ratio because DRAM pages interleave; it is an
+  honest aggregate, not a per-stick measurement. An all-empty DMI record with
+  installed RAM is treated as bad data and falls back to the four-slot
+  schematic.
+
+### Tests and docs
+
+- 10 test files / **43 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
+  drive bus classification in `tests/parse_test.mt`; chip-fill math in
+  `tests/board_test.mt`.
+- README, design docs, HANDOFF, screenshots and six-angle images refreshed.
+- `docs/mainboard-visible.png` is a real visible X11 window under Xvfb, not the
+  hidden screenshot path.
+
+## Data sources added
+
+| Data | Source |
+|---|---|
+| DIMM slots/modules | `/run/udev/data/+dmi:id` (world-readable udev DMI) |
+| Drive model/bus | `/run/udev/data/b<major>:<minor>` |
+| GPU clocks/power/fan/enc/dec | streamed `nvidia-smi` CSV |
+
+## Measured
+
+- Release steady state: **4.5–6.6 ms** typical, ~630 processes; first sample
+  18–30 ms (identity pass).
+- Debug steady state: ~10 ms.
+- Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
+  stays green (`slow=0`).
+- Latest clean UI-tour soaks: dashboard **6.24 ms**, mainboard **5.78 ms**.
+- Release gate: `./test.sh --full --release` → 10 files / 43 tests, `slow=0`.
+- Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
+  release during the final soaks.
 
 ## Known gaps
 
 - AMD GPU sysfs path is implemented but untested on AMD hardware.
+- The GPU SM grid is aggregate/schematic; per-SM and per-tensor telemetry is
+  not part of the public consumer NVIDIA interface.
+- DIMM slots require the udev DMI record; without udev the board keeps its
+  four-slot schematic and the DDR4 tooltip omits the slot line.
+- The board draws two M.2 slots, two SATA bays, and three USB docks. Extra
+  drives of a kind appear in the hover count but have no bay.
+- External classification is USB-driven; an eSATA drive can look internal.
+- Package fill is system-wide because DRAM interleaves; there is no per-stick
+  used counter.
 - Battery path is untested (desktop has no battery).
-- NVIDIA uses a streaming `nvidia-smi` child; if the process is killed with
-  SIGKILL the helper may survive. Normal exit kills it.
+- The streaming `nvidia-smi` child is killed on normal exit and `Q`; an
+  external SIGKILL of MTop can orphan it.
 - Process tree roots are sorted by the active column; no collapse-all, no saved
   expansion.
 - No presets, no mouse-drag column resize, no saved window size.
-- Compact layout is usable at 1100×700 but the minimum is 1100×700; 1280×800 is
-  the comfortable floor.
+- Compact layout is usable at 1100×700 but that is the minimum; 1280×800 is the
+  comfortable floor.
 - Layout rectangles can land on fractional pixels when the window divides
   unevenly; full pixel snapping is still a UI QA gap.
 - `begin_drawing` does not clear the depth buffer. The mainboard path must call
@@ -64,8 +129,9 @@ Steady state on the development machine: **4.0–5.8 ms** per sample in release,
 
 ## Next steps
 
-1. Manual daily-driver pass; note any sample spikes over 40 ms.
-2. AMD GPU and laptop battery QA.
-3. Presets + collapse-all.
-4. Mouse-drag column widths and persisted window geometry.
+1. Manual daily-driver pass; watch for sample spikes over 40 ms under load.
+2. AMD GPU, laptop battery, and X11 QA.
+3. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
+4. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
 5. Install script, desktop entry, icon.
+6. Worker-thread sampler if the 40 ms smoke ceiling is ever approached.

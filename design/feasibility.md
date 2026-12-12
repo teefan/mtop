@@ -29,11 +29,11 @@ Milk Tea 0.29.9 toolchain OK
 
 $ mtc check . -Werror        # zero warnings
 checked ...
-$ mtc lint src tests         # clean 35 file(s)
+$ mtc lint src tests         # clean 38 file(s)
 $ mtc format src tests --check
-all 35 file(s) already formatted
+all 38 file(s) already formatted
 $ mtc test tests
-8 test file(s), 0 failed
+10 test file(s), 0 failed
 
 $ mtc build . --profile release
 built . -> build/mtop-release      # 2.5 MB binary
@@ -62,9 +62,9 @@ with a known gap; **Deferred** = not in v0.1.
 | CPU model, frequency | Yes | `/proc/cpuinfo` + cpufreq fallback |
 | CPU temperature | Yes | hwmon package sensors, thermal-zone fallback |
 | Load average, uptime | Yes | Header + CPU card |
-| Memory, cache, free, available | Yes | Separate meters and legend |
+| Memory, cache, free, available | Yes | Separate meters and legend; real DIMM slots/modules from udev DMI |
 | Swap | Yes | Meter + values |
-| Disk capacity | Yes | Real mounts, filtered pseudo-fs |
+| Disk capacity | Yes | Real mounts, filtered pseudo-fs; physical-drive grouping with internal/USB classification |
 | Disk I/O | Yes | Aggregate + per-mount rates |
 | Network down/up graphs | Yes | Smooth area graphs, auto-scale |
 | Network totals | Yes | Session bytes for the selected interface |
@@ -81,22 +81,22 @@ with a known gap; **Deferred** = not in v0.1.
 | Options UI | Yes | Live theme/interval/history/tree/details/pause |
 | Config | Yes | `~/.config/mtop/mtop.conf`, unknown keys kept |
 | Battery | Yes | `/sys/class/power_supply` |
-| NVIDIA GPU | Yes | Streamed `nvidia-smi -lms 1000`, no per-sample hitch |
+| NVIDIA GPU | Yes | Streamed `nvidia-smi -lms 1000`; utilization, VRAM, clocks, power, fan, encoder/decoder |
 | AMD GPU | Partial | sysfs path implemented, not verified on AMD hardware |
-| 3D mainboard | Yes (MTop-only) | Core heat, DIMM fill, fans, network/disk packets, hover |
+| 3D mainboard | Yes (MTop-only) | Core heat, DIMM slots, drive cages, GPU die/VRAM/power, fans, network/disk packets, hover |
 | Presets | Deferred | Not in v0.1 |
 | Logging / update check | Deferred | Deliberately out of scope |
 | Mouse drag column resize | Deferred | Not in v0.1 |
 
 ## 4. Performance
 
-Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~580 processes:
+Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~630 processes:
 
 | Metric | Measured |
 |---|---|
 | First sample (identity pass) | 17–24 ms |
 | Steady-state sample, debug | 8.3–9.5 ms |
-| Steady-state sample, release | **4.0–5.8 ms** |
+| Steady-state sample, release | **4.5–6.6 ms** typical; 25 ms worst observed under host load |
 | Frame rate, hidden | 400–600 fps dashboard, 160–670 fps mainboard |
 | Visible 1600×1000 frame | 60 fps target, no observed drops in the tour |
 | Release binary | 2.5 MB |
@@ -112,7 +112,7 @@ that is small.
 The first sample is slower because it reads `comm`, `cmdline`, `status`, and
 `stat` for every PID. Steady state rereads only `stat` with a fixed stack buffer
 through `open`/`pread`/`close`, with no libuv dispatch and no per-PID heap
-allocation. That is the main reason the steady sample is 4 ms in release.
+allocation. That is the main reason the steady sample is 4.5–6.6 ms in release.
 
 ## 5. Milk Tea findings
 
@@ -233,6 +233,9 @@ the build cache or exclude it from test discovery. **Status:** open in 0.29.9.
 | AMD GPU path untested | AMD users may see no card | sysfs code is isolated; add hardware QA |
 | Battery path untested | Desktop has no battery | code hides the pill; laptop QA needed |
 | NVIDIA needs `nvidia-smi` | No GPU card without the tool | hide cleanly; NVML/dynlib is the upgrade |
+| Per-SM/tensor telemetry | Consumer drivers expose only aggregate utilization | label the SM lane grid schematic; no per-core claims |
+| DIMM inventory | SMBIOS is root-only | read the world-readable udev DMI record; fall back to the four-slot schematic |
+| USB-SATA bridges | A bridge can report `ID_BUS=ata` | classify from the udev `ID_PATH`; USB is the external signal |
 | GPU stream child on crash | A stray `nvidia-smi` could remain | normal exit kills it; add a crash-cleanup note |
 | Wayland placement | Compositor owns window position | MTop does not persist position |
 | Signals need permission | Cannot signal another user's process as a normal user | show the failure toast; sudo is not attempted |
@@ -263,8 +266,9 @@ MTop is not a prototype that might become a monitor. It is a working monitor:
 it reads the same Linux interfaces btop reads, renders at 60 fps in a real
 window, controls processes, imports btop themes, and its steady-state sampling
 is faster than the original design budget. It also goes beyond btop's terminal
-parity with the 3D mainboard: a live, orbitable board where CPU cores, DIMM
-fill, GPU fans, and network/disk packets are the visualization.
+parity with the 3D mainboard: a live, orbitable board where CPU cores, real
+DIMM slots, filling internal/external drive cages, the GPU die's aggregate SM
+lanes, VRAM activity, fans, and network/disk packets are the visualization.
 
 The feasibility risk is low. The remaining gaps are feature breadth and hardware
 coverage, not architecture. The one genuine compiler-level annoyance is the

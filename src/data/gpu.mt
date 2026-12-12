@@ -1,15 +1,29 @@
 ## Optional GPU card.
 ##
-## NVIDIA is read from a one-second `nvidia-smi -lms 1000` stream; a one-shot
-## query is the fallback when the stream cannot start.  AMD exposes live
-## utilization and VRAM through sysfs and is read every sample.  A machine with
-## neither simply has no GPU card.
+## NVIDIA is read from a one-second `nvidia-smi -lms 1000` stream with the
+## aggregate utilization, clocks, power, fan, and encoder/decoder fields; a
+## one-shot query is the fallback when the stream cannot start.  AMD exposes
+## live utilization and VRAM through sysfs and is read every sample.  A machine
+## with neither simply has no GPU card.
+##
+## NVIDIA does not publish per-SM or per-tensor-core utilization through
+## `nvidia-smi`; the 3D board's lane grid is an aggregate schematic.  Fields a
+## card does not report are kept at their sentinel (-1 for floats, 0 for clocks)
+## and hidden by the UI.
 
 import data.io as io
 import data.parse as parse
 import history
 import std.process as process
 import std.string as string
+
+## One query for the whole card.  `power.limit` is the board limit, not the
+## instantaneous draw, so the 3D power bar has a real denominator.
+const NVIDIA_QUERY: str = (
+    "--query-gpu=name,utilization.gpu,utilization.memory,memory.used,"
+    + "memory.total,temperature.gpu,clocks.sm,clocks.mem,power.draw,"
+    + "power.limit,fan.speed,utilization.encoder,utilization.decoder"
+)
 
 public enum GpuVendor: int
     none = 0
@@ -21,9 +35,17 @@ public struct GpuState:
     name: string.String
     card: string.String
     utilization: float
+    mem_utilization: float
     mem_used: ulong
     mem_total: ulong
     temp_c: float
+    sm_clock_mhz: int
+    mem_clock_mhz: int
+    power_w: float
+    power_limit_w: float
+    fan_percent: float
+    encoder: float
+    decoder: float
     valid: bool
     detected: bool
     countdown: int
@@ -40,9 +62,17 @@ extending GpuState:
             name = string.String.create(),
             card = string.String.create(),
             utilization = 0.0,
+            mem_utilization = -1.0,
             mem_used = 0,
             mem_total = 0,
             temp_c = -1000.0,
+            sm_clock_mhz = 0,
+            mem_clock_mhz = 0,
+            power_w = -1.0,
+            power_limit_w = 0.0,
+            fan_percent = -1.0,
+            encoder = -1.0,
+            decoder = -1.0,
             valid = false,
             detected = false,
             countdown = 0,
@@ -191,6 +221,17 @@ function read_amd_from(state: ref[GpuState], card: str) -> void:
             state.utilization = float<-parse.parse_double(text.as_str())
         Option.none:
             return
+    var mem_busy_path = string.String.create()
+    defer: mem_busy_path.release()
+    mem_busy_path.assign(base.as_str())
+    mem_busy_path.append("mem_busy_percent")
+    match io.read_first_line(mem_busy_path.as_str()):
+        Option.some as value:
+            var text = value.value
+            defer: text.release()
+            state.mem_utilization = float<-parse.parse_double(text.as_str())
+        Option.none:
+            state.mem_utilization = -1.0
     var used_path = string.String.create()
     defer: used_path.release()
     used_path.assign(base.as_str())
@@ -261,7 +302,7 @@ function read_hwmon_temperature(device_base: str) -> float:
 function start_nvidia_stream(state: ref[GpuState]) -> bool:
     let argv: array[str, 7] = (
         "nvidia-smi",
-        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+        NVIDIA_QUERY,
         "--format=csv,noheader,nounits",
         "-i",
         "0",
@@ -283,7 +324,7 @@ function start_nvidia_stream(state: ref[GpuState]) -> bool:
 function query_nvidia_once(state: ref[GpuState]) -> bool:
     let argv: array[str, 5] = (
         "nvidia-smi",
-        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+        NVIDIA_QUERY,
         "--format=csv,noheader,nounits",
         "-i",
         "0",
@@ -308,25 +349,46 @@ function query_nvidia_once(state: ref[GpuState]) -> bool:
                     return parse_nvidia_line(state, line.value)
 
 
-function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
-    var fields = zero[array[str, 5]]
+## `[N/A]` is a real value on cards without a sensor or on laptops.  The UI
+## hides a sentinel instead of drawing a zero as if it were measured.
+function csv_number(text: str, fallback: float) -> float:
+    if text.len == 0 or text.byte_at(0) == 91:
+        return fallback
+    return float<-parse.parse_double(text)
+
+
+function csv_int(text: str, fallback: int) -> int:
+    if text.len == 0 or text.byte_at(0) == 91:
+        return fallback
+    return parse.parse_int(text)
+
+
+public function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
+    var fields = zero[array[str, 13]]
     var start: ptr_uint = 0
     var count: int = 0
-    while count < 5 and start <= line.len:
+    while count < 13 and start <= line.len:
         var stop = start
         while stop < line.len and line.byte_at(stop) != ',':
             stop += 1
         fields[count] = line[start..stop].trim_ascii_whitespace()
         count += 1
         start = stop + 1
-    if count < 5:
+    if count < 13:
         return false
     if state.name.len() == 0:
         state.name.assign(fields[0])
-    state.utilization = float<-parse.parse_double(fields[1])
-    state.mem_used = parse.parse_ulong(fields[2]) * 1024 * 1024
-    state.mem_total = parse.parse_ulong(fields[3]) * 1024 * 1024
-    let temperature = parse.parse_double(fields[4])
-    state.temp_c = if temperature > -100.0: float<-temperature else: -1000.0
+    state.utilization = csv_number(fields[1], 0.0)
+    state.mem_utilization = csv_number(fields[2], -1.0)
+    state.mem_used = parse.parse_ulong(fields[3]) * 1024 * 1024
+    state.mem_total = parse.parse_ulong(fields[4]) * 1024 * 1024
+    state.temp_c = csv_number(fields[5], -1000.0)
+    state.sm_clock_mhz = csv_int(fields[6], 0)
+    state.mem_clock_mhz = csv_int(fields[7], 0)
+    state.power_w = csv_number(fields[8], -1.0)
+    state.power_limit_w = csv_number(fields[9], 0.0)
+    state.fan_percent = csv_number(fields[10], -1.0)
+    state.encoder = csv_number(fields[11], -1.0)
+    state.decoder = csv_number(fields[12], -1.0)
     state.valid = true
     return true

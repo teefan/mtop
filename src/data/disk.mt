@@ -2,7 +2,12 @@
 ##
 ## The mount list is rebuilt every ten seconds; capacity and I/O rates refresh
 ## every sample.  Only the devices backing a shown mount contribute to the
-## aggregate rate, so partitions and loop devices are not double-counted.
+## aggregate rate, and mounts sharing one device (btrfs subvolumes) count once,
+## so partitions, subvolumes, and loop devices are not double-counted.
+##
+## Mounts are also grouped into physical drives by base device for the 3D
+## board.  The block device's udev record supplies the model and bus, so a
+## USB-SATA bridge is external even when it reports an ATA identity.
 
 import data.io as io
 import data.parse as parse
@@ -12,9 +17,16 @@ import std.string as string
 import std.vec as vec
 import sys
 
-public const MAX_SHOWN_DISKS: int = 8
+public const MAX_SHOWN_DISKS: int = 32
+public const MAX_DRIVES: int = 8
 
 const RESCAN_SAMPLES: int = 10
+
+public enum DriveKind: int
+    nvme = 0
+    sata = 1
+    usb = 2
+    other = 3
 
 public struct Mount:
     name: string.String
@@ -32,36 +44,65 @@ public struct Mount:
     previous_write: ulong
     has_io: bool
 
+public struct PartitionUse:
+    device: string.String
+    total: ulong
+    used: ulong
+
+public struct Drive:
+    name: string.String
+    model: string.String
+    kind: DriveKind
+    is_external: bool
+    total: ulong
+    used: ulong
+    used_percent: float
+    mount_count: int
+    partitions: vec.Vec[PartitionUse]
+
 public struct DeviceIo:
     name: string.String
     read_bytes: ulong
     write_bytes: ulong
 
+public struct DriveIdentity:
+    name: string.String
+    model: string.String
+    is_external: bool
+
 public struct DiskState:
     mounts: vec.Vec[Mount]
+    drives: vec.Vec[Drive]
     devices: vec.Vec[DeviceIo]
+    identities: vec.Vec[DriveIdentity]
     read_history: history.History
     write_history: history.History
     read_rate: double
     write_rate: double
     scan_countdown: int
+    drives_dirty: bool
 
 
 extending DiskState:
     public static function create() -> DiskState:
         return DiskState(
             mounts = vec.Vec[Mount].create(),
+            drives = vec.Vec[Drive].create(),
             devices = vec.Vec[DeviceIo].create(),
+            identities = vec.Vec[DriveIdentity].create(),
             read_history = history.History.create(),
             write_history = history.History.create(),
             read_rate = 0.0,
             write_rate = 0.0,
             scan_countdown = 0,
+            drives_dirty = true,
         )
 
     public editable function release() -> void:
         this.release_mounts()
+        this.release_drives()
         this.release_devices()
+        this.release_identities()
 
     editable function release_mounts() -> void:
         var index: ptr_uint = 0
@@ -90,6 +131,33 @@ extending DiskState:
             index += 1
         this.devices.release()
 
+    editable function release_drives() -> void:
+        var index: ptr_uint = 0
+        while index < this.drives.len():
+            match this.drives.at(index):
+                Option.some as payload:
+                    var drive = payload.value
+                    drive.name.release()
+                    drive.model.release()
+                    release_partitions(ref_of(drive.partitions))
+                Option.none:
+                    pass
+            index += 1
+        this.drives.release()
+
+    editable function release_identities() -> void:
+        var index: ptr_uint = 0
+        while index < this.identities.len():
+            match this.identities.at(index):
+                Option.some as payload:
+                    var identity = payload.value
+                    identity.name.release()
+                    identity.model.release()
+                Option.none:
+                    pass
+            index += 1
+        this.identities.release()
+
     public editable function refresh(dt: double) -> void:
         let elapsed = if dt > 0.01: dt else: 1.0
         if this.scan_countdown <= 0:
@@ -99,12 +167,16 @@ extending DiskState:
 
         this.consume_diskstats()
         this.update_mounts(elapsed)
+        if this.drives_dirty:
+            this.rebuild_drives()
+            this.drives_dirty = false
         this.read_history.push(float<-this.read_rate)
         this.write_history.push(float<-this.write_rate)
 
     ## `/proc/self/mounts` is the authoritative list for the current namespace.
     editable function scan_mounts() -> void:
         this.release_mounts()
+        this.drives_dirty = true
         this.scan_countdown = RESCAN_SAMPLES
         match io.read_text("/proc/self/mounts"):
             Option.none:
@@ -246,8 +318,6 @@ extending DiskState:
                     var mount = payload.value
                     this.update_capacity(ref_of(mount))
                     this.update_mount_io(ref_of(mount), elapsed)
-                    this.read_rate += mount.read_rate
-                    this.write_rate += mount.write_rate
                     let pointer = this.mounts.get(index) else:
                         return
                     unsafe:
@@ -255,6 +325,35 @@ extending DiskState:
                 Option.none:
                     pass
             index += 1
+        this.aggregate_io()
+
+    ## Sum each backing device once.  A btrfs filesystem mounted at four
+    ## subvolumes reports the same device deltas four times; the HUD and the
+    ## board pulses should follow the disk, not the mount count.
+    editable function aggregate_io() -> void:
+        var index: ptr_uint = 0
+        while index < this.mounts.len():
+            match this.mounts.at(index):
+                Option.some as payload:
+                    let mount = payload.value
+                    if not this.device_seen_before(index, mount.device.as_str()):
+                        this.read_rate += mount.read_rate
+                        this.write_rate += mount.write_rate
+                Option.none:
+                    pass
+            index += 1
+
+    function device_seen_before(index: ptr_uint, device: str) -> bool:
+        var prior: ptr_uint = 0
+        while prior < index:
+            match this.mounts.at(prior):
+                Option.some as payload:
+                    if payload.value.device.as_str().equal(device):
+                        return true
+                Option.none:
+                    pass
+            prior += 1
+        return false
 
     editable function update_capacity(mount: ref[Mount]) -> void:
         let fs = sys.filesystem_for(mount.mount_point.as_str())
@@ -321,6 +420,251 @@ extending DiskState:
                         pass
                 index += 1
         return -1
+
+    ## Rebuild the physical-drive view after a mount rescan.  Capacity is read
+    ## from the mounts, so two partitions of one disk sum naturally while btrfs
+    ## subvolumes of the same partition are counted once.
+    editable function rebuild_drives() -> void:
+        this.release_drives()
+        var index: ptr_uint = 0
+        while index < this.mounts.len():
+            match this.mounts.at(index):
+                Option.some as payload:
+                    var mount = payload.value
+                    this.consider_drive(ref_of(mount))
+                Option.none:
+                    pass
+            index += 1
+        index = 0
+        while index < this.drives.len():
+            let pointer = this.drives.get(index) else:
+                return
+            var drive = unsafe: read(pointer)
+            if drive.total > 0:
+                drive.used_percent = (
+                    float<-drive.used * 100.0 / float<-drive.total
+                )
+            else:
+                drive.used_percent = 0.0
+            unsafe:
+                read(pointer) = drive
+            index += 1
+
+    editable function consider_drive(mount: ref[Mount]) -> void:
+        let device = mount.device.as_str()
+        if not device.starts_with("/dev/"):
+            return
+        if device.starts_with("/dev/mapper/") or device.starts_with("/dev/dm-"):
+            return
+        var base = string.String.from_str(path.basename(device))
+        defer: base.release()
+        var name = parent_device(base.as_str())
+        defer: name.release()
+        if name.len() == 0 or is_virtual_device(name.as_str()):
+            return
+        var found = this.find_drive(name.as_str())
+        if found < 0:
+            if this.drives.len() >= ptr_uint<-MAX_DRIVES:
+                return
+            var probe = this.probe_drive_cached(name.as_str())
+            defer: probe.model.release()
+            this.drives.push(Drive(
+                name = string.String.from_str(name.as_str()),
+                model = string.String.from_str(probe.model.as_str()),
+                kind = drive_kind(name.as_str(), probe.is_external),
+                is_external = probe.is_external,
+                total = 0,
+                used = 0,
+                used_percent = 0.0,
+                mount_count = 0,
+                partitions = vec.Vec[PartitionUse].create(),
+            ))
+            found = int<-this.drives.len() - 1
+        let pointer = this.drives.get(ptr_uint<-found) else:
+            return
+        var drive = unsafe: read(pointer)
+        drive.mount_count += 1
+        add_partition_use(ref_of(drive), device, mount.total, mount.used)
+        unsafe:
+            read(pointer) = drive
+
+    function find_drive(name: str) -> int:
+        var index: ptr_uint = 0
+        while index < this.drives.len():
+            match this.drives.at(index):
+                Option.some as payload:
+                    if payload.value.name.as_str().equal(name):
+                        return int<-index
+                Option.none:
+                    pass
+            index += 1
+        return -1
+
+    ## Model and bus are static, so the udev record is read when a device first
+    ## appears, not on every ten-second mount rescan.
+    editable function probe_drive_cached(name: str) -> Probe:
+        var index: ptr_uint = 0
+        while index < this.identities.len():
+            match this.identities.at(index):
+                Option.some as payload:
+                    if payload.value.name.as_str().equal(name):
+                        return Probe(
+                            model = string.String.from_str(
+                                payload.value.model.as_str()
+                            ),
+                            is_external = payload.value.is_external,
+                        )
+                Option.none:
+                    pass
+            index += 1
+        var probe = probe_drive(name)
+        this.identities.push(DriveIdentity(
+            name = string.String.from_str(name),
+            model = string.String.from_str(probe.model.as_str()),
+            is_external = probe.is_external,
+        ))
+        return probe
+
+
+struct Probe:
+    model: string.String
+    is_external: bool
+
+
+## The block device's udev record carries the model, bus, and path.  A USB-SATA
+## bridge often reports `ID_BUS=ata`; its `ID_PATH` still contains `usb`, which
+## is why the path check matters.
+function probe_drive(name: str) -> Probe:
+    var probe = Probe(model = string.String.create(), is_external = false)
+    var base = string.String.create()
+    defer: base.release()
+    base.assign("/sys/block/")
+    base.append(name)
+    base.append("/dev")
+    match io.read_first_line(base.as_str()):
+        Option.some as payload:
+            var dev = payload.value
+            defer: dev.release()
+            var record = string.String.create()
+            defer: record.release()
+            record.assign("/run/udev/data/b")
+            record.append(dev.as_str())
+            match io.read_text(record.as_str()):
+                Option.some as record_payload:
+                    var page = record_payload.value
+                    defer: page.release()
+                    consume_drive_udev(ref_of(probe), page.as_str())
+                Option.none:
+                    pass
+        Option.none:
+            pass
+    if probe.model.len() == 0:
+        var model = sys_model(name)
+        defer: model.release()
+        probe.model.assign(model.as_str())
+    return probe
+
+
+function consume_drive_udev(probe: ref[Probe], text: str) -> void:
+    var lines = parse.Lines.create(text)
+    while true:
+        match lines.next():
+            Option.none:
+                break
+            Option.some as payload:
+                let line = payload.value
+                if line.starts_with("E:ID_MODEL="):
+                    if probe.model.len() == 0:
+                        probe.model.assign(line[11..line.len])
+                else if drive_line_external(line):
+                    probe.is_external = true
+
+
+function sys_model(name: str) -> string.String:
+    var model_path = string.String.create()
+    defer: model_path.release()
+    model_path.assign("/sys/block/")
+    model_path.append(name)
+    model_path.append("/device/model")
+    match io.read_first_line(model_path.as_str()):
+        Option.some as payload:
+            var model = payload.value
+            var trimmed = string.String.from_str(
+                model.as_str().trim_ascii_whitespace()
+            )
+            model.release()
+            return trimmed
+        Option.none:
+            return string.String.create()
+
+
+function add_partition_use(
+    drive: ref[Drive],
+    device: str,
+    total: ulong,
+    used: ulong,
+) -> void:
+    var index: ptr_uint = 0
+    while index < drive.partitions.len():
+        match drive.partitions.at(index):
+            Option.some as payload:
+                if payload.value.device.as_str().equal(device):
+                    return
+            Option.none:
+                pass
+        index += 1
+    drive.partitions.push(PartitionUse(
+        device = string.String.from_str(device),
+        total = total,
+        used = used,
+    ))
+    drive.total += total
+    drive.used += used
+
+
+function release_partitions(partitions: ref[vec.Vec[PartitionUse]]) -> void:
+    var index: ptr_uint = 0
+    while index < partitions.len():
+        match partitions.at(index):
+            Option.some as payload:
+                var part = payload.value
+                part.device.release()
+            Option.none:
+                pass
+        index += 1
+    partitions.release()
+
+
+## `ID_BUS=usb` is the direct case; a USB-SATA bridge exposes an ATA disk but
+## its `ID_PATH` still names the USB port.
+public function drive_line_external(line: str) -> bool:
+    if line.starts_with("E:ID_BUS=usb"):
+        return true
+    if line.starts_with("E:ID_PATH"):
+        match parse.find(line, "usb"):
+            Option.some:
+                return true
+            Option.none:
+                pass
+    return false
+
+
+public function drive_kind(name: str, is_external: bool) -> DriveKind:
+    if name.starts_with("nvme"):
+        return DriveKind.nvme
+    if is_external:
+        return DriveKind.usb
+    return DriveKind.sata
+
+
+public function is_virtual_device(name: str) -> bool:
+    if name.starts_with("loop") or name.starts_with("dm-"):
+        return true
+    if name.starts_with("md") or name.starts_with("zram"):
+        return true
+    if name.starts_with("ram") or name.starts_with("sr"):
+        return true
+    return name.starts_with("fd")
 
 
 ## Real filesystems only.  A monitor should show the disks a user can fill, not

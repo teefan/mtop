@@ -6,6 +6,7 @@
 ## storage traces.  It reads the same immutable Snapshot as the 2D cards; no
 ## `/proc` access lives here.
 
+import data.disk as disk
 import data.sample as sample
 import format
 import std.math as math
@@ -21,6 +22,7 @@ const BOARD_D: float = 16.0
 const BOARD_TOP: float = 0.46
 const PULSE_CAPACITY: int = 24
 const BOARD_Y: float = 0.035
+const DIMM_CHIPS: int = 8
 
 const CPU_X: float = -4.2
 const CPU_Z: float = -0.5
@@ -54,6 +56,7 @@ public struct State:
     distance: float
     auto_orbit: bool
     idle: float
+    gpu_load: float
     net_down_accum: float
     net_up_accum: float
     disk_read_accum: float
@@ -69,6 +72,7 @@ extending State:
             distance = 28.0,
             auto_orbit = false,
             idle = 0.0,
+            gpu_load = 0.0,
             net_down_accum = 0.0,
             net_up_accum = 0.0,
             disk_read_accum = 0.0,
@@ -91,6 +95,14 @@ extending State:
         this.idle += step
         if this.auto_orbit and this.idle > 1.8:
             this.yaw += step * 0.10
+
+        ## The stream updates once a second; ease the die to the new load so the
+        ## lane grid does not snap between frames.
+        let target_load = recent_gpu_load(snapshot)
+        var ease = step * 3.0
+        if ease > 1.0:
+            ease = 1.0
+        this.gpu_load += (target_load - this.gpu_load) * ease
 
         var down: double = 0.0
         var up: double = 0.0
@@ -143,6 +155,56 @@ extending State:
                     pulse.active = false
                 this.pulses[index] = pulse
             index += 1
+
+
+## A short window keeps the die from chasing a single one-second spike.  The
+## history is pushed once per GPU refresh, not once per frame.
+function recent_gpu_load(snapshot: ref[sample.Snapshot]) -> float:
+    let count = snapshot.gpu.utilization_history.len()
+    if count == 0:
+        return snapshot.gpu.utilization
+    var total: double = 0.0
+    var samples: ptr_uint = 0
+    var index = if count > 4: count - 4 else: 0
+    while index < count:
+        total += double<-snapshot.gpu.utilization_history.at(index)
+        samples += 1
+        index += 1
+    if samples == 0:
+        return snapshot.gpu.utilization
+    return float<-(total / double<-samples)
+
+
+## 0..32 lanes for the aggregate SM-activity grid.  The lane layout is a
+## schematic; the count is the driver's aggregate utilization.
+public function gpu_lane_fill(utilization: float) -> float:
+    return clamp_float(utilization, 0.0, 100.0) / 100.0 * 32.0
+
+
+## 0..1 fill for one memory package.  Eight packages per face are filled in
+## order, so their sum is the system-wide used ratio.
+public function chip_fill(used: float, index: int, chips: int) -> float:
+    if chips <= 0 or index < 0 or index >= chips:
+        return 0.0
+    let units = clamp_float(used, 0.0, 1.0) * float<-chips
+    return clamp_float(units - float<-index, 0.0, 1.0)
+
+
+## 0..4 illuminated power segments for `watts` out of `limit`.
+public function power_segments(watts: float, limit: float) -> int:
+    if watts <= 0.0 or limit <= 0.0:
+        return 0
+    let fraction = watts / limit
+    if fraction >= 1.0:
+        return 4
+    var segments = int<-(fraction * 4.0)
+    if float<-segments < fraction * 4.0:
+        segments += 1
+    if segments < 1:
+        segments = 1
+    if segments > 4:
+        segments = 4
+    return segments
 
 
 ## 0..1 visibility for a byte rate.  A quiet link still shows an occasional
@@ -248,7 +310,7 @@ public function draw(
     draw_traces(palette)
     draw_cpu(palette, snapshot, clock)
     draw_memory(palette, snapshot, clock)
-    draw_gpu(palette, snapshot, clock)
+    draw_gpu(palette, snapshot, state, clock)
     draw_storage(palette, snapshot, clock)
     draw_chipset(palette, snapshot, clock)
     draw_network(palette, snapshot, clock)
@@ -599,18 +661,60 @@ function draw_cpu(
         index += 1
 
 
+struct DimmGeometry:
+    body_width: float
+    top_width: float
+    notch_width: float
+
+
 function draw_memory(
     palette: theme.Theme,
     snapshot: ref[sample.Snapshot],
     clock: double,
 ) -> void:
+    ## The fill is the system-wide used ratio: DRAM pages interleave across
+    ## channels, so a per-stick used figure would be fiction.  The module count
+    ## and empty sockets are real, read from the udev DMI record.
     let used = clamp_float(snapshot.memory.used_percent / 100.0, 0.0, 1.0)
+    let inventory = snapshot.memory.inventory
+    var shown: int = 4
+    if inventory.known and inventory.slots > 0:
+        shown = inventory.slots
+    if shown < 1:
+        shown = 1
+    if shown > 8:
+        shown = 8
+    var pitch = 1.45
+    var geometry = DimmGeometry(
+        body_width = 0.40,
+        top_width = 0.46,
+        notch_width = 0.56,
+    )
+    var slot_width = 0.62
+    if shown > 4:
+        pitch = 0.72
+        slot_width = 0.50
+        geometry = DimmGeometry(
+            body_width = 0.32,
+            top_width = 0.38,
+            notch_width = 0.44,
+        )
+    let start_x = 4.6 - pitch * float<-(shown - 1) / 2.0
     var slot: int = 0
-    while slot < 4:
-        let x = 2.4 + float<-slot * 1.45
+    while slot < shown:
+        let x = start_x + float<-slot * pitch
+        var populated = true
+        if inventory.known:
+            populated = false
+            if slot < int<-inventory.dimms.len():
+                match inventory.dimms.at(ptr_uint<-slot):
+                    Option.some as payload:
+                        populated = payload.value.size > 0
+                    Option.none:
+                        pass
         box(
             rl.Vector3(x = x, y = BOARD_TOP + 0.09, z = RAM_Z),
-            0.62,
+            slot_width,
             0.18,
             5.8,
             palette.panel_alt,
@@ -618,136 +722,210 @@ function draw_memory(
         )
         rl.draw_cube(
             rl.Vector3(x = x, y = BOARD_TOP + 0.20, z = RAM_Z - 2.9),
-            0.72,
+            slot_width + 0.10,
             0.18,
             0.24,
             palette.muted,
         )
         rl.draw_cube(
             rl.Vector3(x = x, y = BOARD_TOP + 0.20, z = RAM_Z + 2.9),
-            0.72,
+            slot_width + 0.10,
             0.18,
             0.24,
             palette.muted,
         )
-
-        let body_height: float = 1.34
-        let body_bottom = BOARD_TOP + 0.14
-        let body_y = body_bottom + body_height / 2.0
-        let body_top = body_bottom + body_height
-        let body_color = theme.mix(palette.panel_alt, palette.border_bright, 0.35)
-        ## A dark stick body with a bright fill band wrapped around the bottom:
-        ## the level reads from any camera angle instead of hiding inside a box.
-        rl.draw_cube(
-            rl.Vector3(x = x, y = body_y, z = RAM_Z),
-            0.40,
-            body_height,
-            5.36,
-            body_color,
-        )
-        let fill_height = (body_height - 0.10) * used
-        if fill_height > 0.01:
-            let fill = theme.mix(palette.mem_cached, palette.mem_used, 0.85)
-            let base_y = body_bottom + 0.05
-            let center_y = base_y + fill_height / 2.0
-            let top_y = base_y + fill_height
-            ## Thin gauge panels on all four faces: the fill reads as a level,
-            ## never as a full-height block when the camera looks down.
-            rl.draw_cube(
-                rl.Vector3(x = x + 0.205, y = center_y, z = RAM_Z),
-                0.02,
-                fill_height,
-                5.30,
-                fill,
-            )
-            rl.draw_cube(
-                rl.Vector3(x = x - 0.205, y = center_y, z = RAM_Z),
-                0.02,
-                fill_height,
-                5.30,
-                fill,
-            )
-            rl.draw_cube(
-                rl.Vector3(x = x, y = center_y, z = RAM_Z + 2.69),
-                0.36,
-                fill_height,
-                0.02,
-                fill,
-            )
-            rl.draw_cube(
-                rl.Vector3(x = x, y = center_y, z = RAM_Z - 2.69),
-                0.36,
-                fill_height,
-                0.02,
-                fill,
-            )
-            let pulse = float<-(0.8 + 0.2 * math.sin(clock * 2.0 + double<-slot))
-            let top_color = theme.mix(fill, palette.text, 0.32 + 0.18 * pulse)
-            rl.draw_cube(
-                rl.Vector3(x = x + 0.205, y = top_y, z = RAM_Z),
-                0.03,
-                0.025,
-                5.36,
-                top_color,
-            )
-            rl.draw_cube(
-                rl.Vector3(x = x - 0.205, y = top_y, z = RAM_Z),
-                0.03,
-                0.025,
-                5.36,
-                top_color,
-            )
-            rl.draw_cube(
-                rl.Vector3(x = x, y = top_y, z = RAM_Z + 2.69),
-                0.39,
-                0.025,
-                0.03,
-                top_color,
-            )
-            rl.draw_cube(
-                rl.Vector3(x = x, y = top_y, z = RAM_Z - 2.69),
-                0.39,
-                0.025,
-                0.03,
-                top_color,
-            )
-        rl.draw_cube(
-            rl.Vector3(x = x, y = body_top + 0.02, z = RAM_Z),
-            0.46,
-            0.06,
-            5.42,
-            theme.mix(palette.panel_alt, palette.muted, 0.62),
-        )
-        rl.draw_cube(
-            rl.Vector3(x = x, y = body_top + 0.06, z = RAM_Z + 2.62),
-            0.44,
-            0.02,
-            0.10,
-            theme.dimmed(palette.mem_accent, 220),
-        )
         rl.draw_cube(
             rl.Vector3(x = x, y = BOARD_TOP + 0.105, z = RAM_Z),
-            0.46,
+            geometry.top_width,
             0.045,
             5.5,
             theme.dimmed(palette.disk_accent, 205),
         )
-        ## The keying notch in the contact edge.
+        if populated:
+            draw_dimm(palette, x, slot, used, clock, geometry)
+        else:
+            ## An empty socket: dark cavity plus the retention clips.
+            rl.draw_cube(
+                rl.Vector3(x = x, y = BOARD_TOP + 0.18, z = RAM_Z),
+                geometry.body_width * 0.80,
+                0.04,
+                5.20,
+                palette.bg,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x, y = BOARD_TOP + 0.24, z = RAM_Z - 2.60),
+                geometry.top_width,
+                0.03,
+                0.08,
+                theme.dimmed(palette.border, 120),
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x, y = BOARD_TOP + 0.24, z = RAM_Z + 2.60),
+                geometry.top_width,
+                0.03,
+                0.08,
+                theme.dimmed(palette.border, 120),
+            )
+        slot += 1
+
+
+function draw_dimm(
+    palette: theme.Theme,
+    x: float,
+    slot: int,
+    used: float,
+    clock: double,
+    geometry: DimmGeometry,
+) -> void:
+    let body_height: float = 1.34
+    let body_bottom = BOARD_TOP + 0.14
+    let body_y = body_bottom + body_height / 2.0
+    let body_top = body_bottom + body_height
+    let body_color = theme.mix(palette.panel_alt, palette.border_bright, 0.35)
+    ## The PCB.  The memory packages on both faces carry the fill; see
+    ## `draw_dimm_chip`.
+    rl.draw_cube(
+        rl.Vector3(x = x, y = body_y, z = RAM_Z),
+        geometry.body_width,
+        body_height,
+        5.36,
+        body_color,
+    )
+    let pulse = float<-(0.85 + 0.15 * math.sin(clock * 2.0 + double<-slot))
+    let fill = theme.mix(palette.mem_cached, palette.mem_used, 0.85)
+    let chip_color = theme.mix(fill, palette.text, 0.05 * pulse)
+    ## Eight packages per face.  The first `used × 8` packages are full or
+    ## partial, so the row's fill sums to the system-wide used ratio.
+    var chip: int = 0
+    while chip < DIMM_CHIPS:
+        let chip_z = 2.345 - float<-chip * 0.67
+        let fraction = chip_fill(used, chip, DIMM_CHIPS)
+        draw_dimm_chip(
+            palette,
+            x,
+            body_y,
+            geometry,
+            chip_z,
+            fraction,
+            chip_color,
+        )
+        chip += 1
+    ## A thin top gauge keeps the total readable from above; the package
+    ## windows carry the detail from the broad faces.  Both start at the near
+    ## end so the default camera sees the filled packages first.
+    let gauge_length = 5.2 * used
+    if gauge_length > 0.02:
         rl.draw_cube(
-            rl.Vector3(x = x, y = body_bottom + 0.08, z = RAM_Z),
-            0.56,
-            0.12,
-            0.22,
+            rl.Vector3(
+                x = x,
+                y = body_top + 0.07,
+                z = 2.6 - gauge_length / 2.0,
+            ),
+            0.06,
+            0.02,
+            gauge_length,
+            chip_color,
+        )
+        rl.draw_cube(
+            rl.Vector3(x = x, y = body_top + 0.082, z = 2.6 - gauge_length),
+            0.02,
+            0.012,
+            0.03,
+            theme.mix(chip_color, palette.text, 0.30 + 0.10 * pulse),
+        )
+    rl.draw_cube(
+        rl.Vector3(x = x, y = body_top + 0.02, z = RAM_Z),
+        geometry.top_width,
+        0.06,
+        5.42,
+        theme.mix(palette.panel_alt, palette.muted, 0.62),
+    )
+    rl.draw_cube(
+        rl.Vector3(x = x, y = body_top + 0.06, z = RAM_Z - 2.62),
+        geometry.top_width - 0.02,
+        0.02,
+        0.10,
+        theme.dimmed(palette.mem_accent, 220),
+    )
+    ## The keying notch in the contact edge.
+    rl.draw_cube(
+        rl.Vector3(x = x, y = body_bottom + 0.08, z = RAM_Z),
+        geometry.notch_width,
+        0.12,
+        0.22,
+        palette.bg,
+    )
+
+
+function draw_dimm_chip(
+    palette: theme.Theme,
+    x: float,
+    body_y: float,
+    geometry: DimmGeometry,
+    chip_z: float,
+    fraction: float,
+    fill_color: rl.Color,
+) -> void:
+    let chip_height: float = 0.68
+    let chip_length: float = 0.50
+    let window_height: float = 0.46
+    let window_length: float = 0.30
+    let face = geometry.body_width / 2.0 + 0.028
+    let sides: array[int, 2] = (1, -1)
+    var index: ptr_uint = 0
+    while index < 2:
+        let side = sides[index]
+        let chip_x = x + float<-side * face
+        rl.draw_cube(
+            rl.Vector3(x = chip_x, y = body_y, z = chip_z),
+            0.05,
+            chip_height,
+            chip_length,
+            theme.mix(palette.panel_alt, palette.muted, 0.32),
+        )
+        let window_x = x + float<-side * (face + 0.027)
+        rl.draw_cube(
+            rl.Vector3(x = window_x, y = body_y, z = chip_z),
+            0.006,
+            window_height,
+            window_length,
             palette.bg,
         )
-        slot += 1
+        let fill_height = window_height * fraction
+        if fill_height > 0.005:
+            let bottom = body_y - window_height / 2.0
+            rl.draw_cube(
+                rl.Vector3(
+                    x = window_x + float<-side * 0.006,
+                    y = bottom + fill_height / 2.0,
+                    z = chip_z,
+                ),
+                0.008,
+                fill_height,
+                window_length * 0.82,
+                fill_color,
+            )
+            rl.draw_cube(
+                rl.Vector3(
+                    x = window_x + float<-side * 0.008,
+                    y = bottom + fill_height,
+                    z = chip_z,
+                ),
+                0.010,
+                0.018,
+                window_length * 0.86,
+                theme.mix(fill_color, palette.text, 0.32),
+            )
+        index += 1
 
 
 function draw_gpu(
     palette: theme.Theme,
     snapshot: ref[sample.Snapshot],
+    state: ref[State],
     clock: double,
 ) -> void:
+    ## The slot stays visible even when no card is installed.
     box(
         rl.Vector3(x = -3.5, y = BOARD_TOP + 0.08, z = GPU_Z),
         10.8,
@@ -767,6 +945,10 @@ function draw_gpu(
         return
 
     let card_x = -3.5
+    let die_x = card_x
+    let die_z = GPU_Z - 0.18
+    let utilization = state.gpu_load
+    let glow = theme.mix(palette.proc_accent, theme.heat(palette, utilization), 0.45)
     box(
         rl.Vector3(x = card_x, y = BOARD_TOP + 0.40, z = GPU_Z),
         10.6,
@@ -782,8 +964,6 @@ function draw_gpu(
         1.95,
         theme.mix(palette.panel_alt, palette.proc_accent, 0.16),
     )
-    let utilization = snapshot.gpu.utilization
-    let glow = theme.heat(palette, utilization)
     let edge_glow = theme.mix(glow, palette.text, 0.22)
     rl.draw_cube(
         rl.Vector3(x = card_x, y = BOARD_TOP + 0.645, z = GPU_Z - 0.98),
@@ -800,31 +980,200 @@ function draw_gpu(
         theme.dimmed(glow, 160),
     )
 
+    ## The die is the X-ray core: a dark substrate, 32 aggregate SM lanes, and
+    ## a wireframe lid.  The lane pattern is schematic; the lit count is the
+    ## real aggregate utilization reported by the driver.
+    box(
+        rl.Vector3(x = die_x, y = BOARD_TOP + 0.675, z = die_z),
+        2.16,
+        0.11,
+        1.06,
+        theme.mix(palette.panel, palette.proc_accent, 0.10),
+        theme.dimmed(palette.proc_accent, 185),
+    )
+    let lane_y = BOARD_TOP + 0.745
+    let fill = gpu_lane_fill(utilization)
+    var lane: int = 0
+    while lane < 32:
+        let column = lane % 8
+        let row = lane / 8
+        let x = die_x - 0.84 + float<-column * 0.24
+        let z = die_z - 0.345 + float<-row * 0.23
+        let lit = float<-lane < fill
+        let partial = clamp_float(fill - float<-lane, 0.0, 1.0)
+        var color = theme.mix(palette.panel_alt, palette.proc_accent, 0.10)
+        if lit:
+            let wave = float<-(0.82 + 0.18 * math.sin(
+                clock * 3.2 - double<-column * 0.8
+            ))
+            color = theme.mix(
+                palette.proc_accent, palette.text, 0.18 + 0.20 * wave
+            )
+        else if partial > 0.01:
+            color = theme.mix(palette.panel_alt, palette.proc_accent, 0.5 * partial)
+        rl.draw_cube(
+            rl.Vector3(x = x, y = lane_y, z = z),
+            0.17,
+            0.03,
+            0.16,
+            color,
+        )
+        lane += 1
+    let lid_y = BOARD_TOP + 0.86
+    rl.draw_cube_wires(
+        rl.Vector3(x = die_x, y = lid_y, z = die_z),
+        2.30,
+        0.16,
+        1.14,
+        theme.dimmed(palette.proc_accent, 120),
+    )
+    let posts: array[rl.Vector3, 4] = (
+        rl.Vector3(x = die_x - 1.02, y = BOARD_TOP + 0.79, z = die_z - 0.48),
+        rl.Vector3(x = die_x + 1.02, y = BOARD_TOP + 0.79, z = die_z - 0.48),
+        rl.Vector3(x = die_x - 1.02, y = BOARD_TOP + 0.79, z = die_z + 0.48),
+        rl.Vector3(x = die_x + 1.02, y = BOARD_TOP + 0.79, z = die_z + 0.48),
+    )
+    var post: int = 0
+    while post < 4:
+        rl.draw_cylinder(posts[post], 0.025, 0.025, 0.13, 6, palette.proc_accent)
+        post += 1
+
+    ## Eight VRAM packages: activity is real, the brightness tracks the memory
+    ## interface.  When the driver hides `utilization.memory`, capacity is a
+    ## dimmer fallback rather than a fake live value.
+    var mem_level = 0.0
+    if snapshot.gpu.mem_utilization >= 0.0:
+        mem_level = clamp_float(snapshot.gpu.mem_utilization / 100.0, 0.0, 1.0)
+    else if snapshot.gpu.mem_total > 0:
+        mem_level = clamp_float(
+            float<-snapshot.gpu.mem_used / float<-snapshot.gpu.mem_total, 0.0, 1.0
+        )
+    let chip_base = theme.mix(
+        palette.panel_alt, palette.mem_cached, 0.22 + 0.52 * mem_level
+    )
+    let chip_top = theme.mix(chip_base, palette.text, 0.38)
+    var chip: int = 0
+    while chip < 8:
+        var x = 0.0
+        if chip < 4:
+            x = -8.35 + float<-chip * 0.60
+        else:
+            x = float<-(chip - 4) * 0.50
+        rl.draw_cube(
+            rl.Vector3(x = x, y = BOARD_TOP + 0.665, z = GPU_Z + 0.72),
+            0.42,
+            0.045,
+            0.24,
+            chip_base,
+        )
+        rl.draw_cube(
+            rl.Vector3(x = x, y = BOARD_TOP + 0.692, z = GPU_Z + 0.72),
+            0.30,
+            0.01,
+            0.12,
+            chip_top,
+        )
+        chip += 1
+
+    ## NVENC/NVDEC sit by the bracket; they are separate silicon from the SM
+    ## array and light only when the driver reports their own utilization.
+    var enc_level = 0.0
+    if snapshot.gpu.encoder >= 0.0:
+        enc_level = clamp_float(snapshot.gpu.encoder / 100.0, 0.0, 1.0)
+    var enc_color = theme.dimmed(palette.panel_alt, 220)
+    if snapshot.gpu.encoder >= 0.0:
+        enc_color = theme.mix(palette.panel_alt, palette.warn, 0.22 + 0.68 * enc_level)
+    rl.draw_cube(
+        rl.Vector3(x = -8.30, y = BOARD_TOP + 0.665, z = GPU_Z - 0.95),
+        0.40,
+        0.035,
+        0.24,
+        enc_color,
+    )
+    var dec_level = 0.0
+    if snapshot.gpu.decoder >= 0.0:
+        dec_level = clamp_float(snapshot.gpu.decoder / 100.0, 0.0, 1.0)
+    var dec_color = theme.dimmed(palette.panel_alt, 220)
+    if snapshot.gpu.decoder >= 0.0:
+        dec_color = theme.mix(palette.panel_alt, palette.good, 0.22 + 0.68 * dec_level)
+    rl.draw_cube(
+        rl.Vector3(x = -7.78, y = BOARD_TOP + 0.665, z = GPU_Z - 0.95),
+        0.40,
+        0.035,
+        0.24,
+        dec_color,
+    )
+
+    ## The 8-pin block and a four-segment board-power bar.  A card that hides
+    ## `power.draw` simply leaves the segments dark.
+    var connector: int = 0
+    while connector < 2:
+        let x = 0.95 + float<-connector * 0.52
+        box(
+            rl.Vector3(x = x, y = BOARD_TOP + 0.70, z = GPU_Z + 1.02),
+            0.44,
+            0.16,
+            0.20,
+            palette.panel_alt,
+            palette.disk_accent,
+        )
+        rl.draw_cube(
+            rl.Vector3(x = x, y = BOARD_TOP + 0.785, z = GPU_Z + 1.00),
+            0.30,
+            0.02,
+            0.10,
+            palette.disk_accent,
+        )
+        connector += 1
+    let lit_segments = power_segments(
+        snapshot.gpu.power_w, snapshot.gpu.power_limit_w
+    )
+    var segment: int = 0
+    while segment < 4:
+        var segment_color = theme.dimmed(palette.border, 120)
+        if segment < lit_segments:
+            if segment < 2:
+                segment_color = palette.good
+            else if segment < 3:
+                segment_color = palette.warn
+            else:
+                segment_color = palette.bad
+        rl.draw_cube(
+            rl.Vector3(
+                x = 1.64,
+                y = BOARD_TOP + 0.655,
+                z = GPU_Z - 0.05 + float<-segment * 0.15,
+            ),
+            0.08,
+            0.03,
+            0.12,
+            segment_color,
+        )
+        segment += 1
+
+    ## Fans follow the measured fan percentage.  Zero is a real zero-fan stop,
+    ## not a reason to invent a speed; a card without the field falls back to a
+    ## utilization curve.
+    var fan_spin: double = 0.0
+    if snapshot.gpu.fan_percent >= 0.0:
+        if snapshot.gpu.fan_percent > 0.5:
+            fan_spin = 1.4 + double<-snapshot.gpu.fan_percent * 0.09
+    else:
+        fan_spin = 2.2 + double<-utilization * 0.13
+    var blade_color = theme.mix(glow, palette.text, 0.42)
+    if fan_spin == 0.0:
+        blade_color = theme.dimmed(blade_color, 130)
     var fan: int = 0
-    let speed = 2.2 + double<-utilization * 0.13
-    let blade_color = theme.mix(glow, palette.text, 0.42)
     while fan < 2:
         let fan_x = card_x - 2.2 + float<-fan * 4.4
         draw_fan(
             palette,
             rl.Vector3(x = fan_x, y = BOARD_TOP + 0.67, z = GPU_Z),
             0.92,
-            clock * speed + double<-fan * 1.4,
+            clock * fan_spin + double<-fan * 1.4,
             blade_color,
         )
         fan += 1
-
-    var memory_chip: int = 0
-    while memory_chip < 4:
-        let x = card_x - 4.2 + float<-memory_chip * 1.0
-        rl.draw_cube(
-            rl.Vector3(x = x, y = BOARD_TOP + 0.665, z = GPU_Z + 0.62),
-            0.55,
-            0.04,
-            0.28,
-            theme.dimmed(palette.mem_cached, 115),
-        )
-        memory_chip += 1
 
 
 function draw_storage(
@@ -832,6 +1181,21 @@ function draw_storage(
     snapshot: ref[sample.Snapshot],
     clock: double,
 ) -> void:
+    draw_m2_slots(palette, snapshot, clock)
+    draw_sata_cage(palette, snapshot, clock)
+    draw_usb_drives(palette, snapshot, clock)
+
+
+function draw_m2_slots(
+    palette: theme.Theme,
+    snapshot: ref[sample.Snapshot],
+    clock: double,
+) -> void:
+    let activity = float<-clamp_float(
+        float<-(snapshot.disks.read_rate + snapshot.disks.write_rate) / 65536.0,
+        0.0,
+        100.0,
+    )
     var slot: int = 0
     while slot < 2:
         let z = M2_Z + float<-slot * 1.25
@@ -843,39 +1207,296 @@ function draw_storage(
             palette.panel_alt,
             palette.border,
         )
-        box(
-            rl.Vector3(x = 0.0, y = BOARD_TOP + 0.21, z = z),
-            4.4,
-            0.12,
-            0.38,
-            theme.mix(palette.panel, palette.disk_accent, 0.14),
-            palette.disk_accent,
+        let index = find_drive_kind(
+            ref_of(snapshot.disks), disk.DriveKind.nvme, slot
         )
-        let activity = theme.heat(palette, float<-clamp_float(
-            float<-(snapshot.disks.read_rate + snapshot.disks.write_rate) / 65536.0,
+        if index >= 0:
+            match snapshot.disks.drives.at(ptr_uint<-index):
+                Option.some as payload:
+                    draw_m2_stick(
+                        palette, payload.value, z, clock, slot, activity
+                    )
+                Option.none:
+                    pass
+        else:
+            ## Empty M.2 connector: a dark socket with no stick.
+            rl.draw_cube(
+                rl.Vector3(x = 2.10, y = BOARD_TOP + 0.18, z = z),
+                0.36,
+                0.08,
+                0.30,
+                theme.dimmed(palette.border, 120),
+            )
+        slot += 1
+
+
+function draw_m2_stick(
+    palette: theme.Theme,
+    drive: disk.Drive,
+    z: float,
+    clock: double,
+    slot: int,
+    activity_percent: float,
+) -> void:
+    let stick_y = BOARD_TOP + 0.21
+    box(
+        rl.Vector3(x = 0.0, y = stick_y, z = z),
+        4.4,
+        0.12,
+        0.38,
+        theme.mix(palette.panel, palette.disk_accent, 0.14),
+        palette.disk_accent,
+    )
+    ## A recessed capacity window along the PCB: the bright part is what is
+    ## used, so the stick reads like a small gauge, not a decorative slab.
+    let window_y = stick_y + 0.07
+    rl.draw_cube(
+        rl.Vector3(x = 0.0, y = window_y, z = z),
+        3.9,
+        0.015,
+        0.20,
+        theme.dimmed(palette.bg, 235),
+    )
+    let fraction = clamp_float(drive.used_percent / 100.0, 0.0, 1.0)
+    let fill_width = 3.9 * fraction
+    if fill_width > 0.02:
+        rl.draw_cube(
+            rl.Vector3(x = -1.95 + fill_width / 2.0, y = window_y + 0.01, z = z),
+            fill_width,
+            0.02,
+            0.14,
+            drive_fill_color(palette, fraction * 100.0),
+        )
+    let activity = theme.heat(palette, activity_percent)
+    let blink = 0.55 + 0.45 * math.sin(clock * 7.0 + double<-slot * 2.0)
+    rl.draw_sphere(
+        rl.Vector3(x = 2.25, y = stick_y + 0.06, z = z),
+        0.06,
+        theme.dimmed(activity, ubyte<-int<-(75.0 + 180.0 * blink)),
+    )
+
+
+function draw_sata_cage(
+    palette: theme.Theme,
+    snapshot: ref[sample.Snapshot],
+    clock: double,
+) -> void:
+    var bay: int = 0
+    while bay < 2:
+        let z = 4.80 + float<-bay * 1.30
+        let index = find_drive_kind(
+            ref_of(snapshot.disks), disk.DriveKind.sata, bay
+        )
+        var connected = false
+        var fraction = 0.0
+        if index >= 0:
+            match snapshot.disks.drives.at(ptr_uint<-index):
+                Option.some as payload:
+                    connected = true
+                    fraction = clamp_float(
+                        payload.value.used_percent / 100.0, 0.0, 1.0
+                    )
+                Option.none:
+                    pass
+        draw_drive_cage(
+            palette,
+            rl.Vector3(x = 9.65, y = BOARD_TOP + 0.46, z = z),
+            0.62,
+            0.86,
+            1.10,
+            fraction,
+            connected,
+            palette.disk_accent,
+            clock,
+        )
+        bay += 1
+    ## SATA link to the PCH.
+    let cable: array[rl.Vector3, 3] = (
+        rl.Vector3(x = 9.30, y = BOARD_TOP + 0.12, z = 4.80),
+        rl.Vector3(x = 8.80, y = BOARD_TOP + 0.12, z = 3.90),
+        rl.Vector3(x = PCH_X, y = BOARD_TOP + 0.12, z = PCH_Z),
+    )
+    trace(cable.as_span(), theme.dimmed(palette.disk_accent, 90))
+
+
+function draw_usb_drives(
+    palette: theme.Theme,
+    snapshot: ref[sample.Snapshot],
+    clock: double,
+) -> void:
+    var count = drive_count(ref_of(snapshot.disks), disk.DriveKind.usb)
+    var shown = count
+    if shown > 3:
+        shown = 3
+    if shown < 1:
+        ## Keep the front USB dock visible when nothing is plugged in.
+        draw_drive_cage(
+            palette,
+            rl.Vector3(x = 0.0, y = BOARD_TOP + 0.19, z = 7.00),
+            1.05,
+            0.34,
+            0.72,
             0.0,
-            100.0,
-        ))
-        let blink = 0.55 + 0.45 * math.sin(clock * 7.0 + double<-slot * 2.0)
-        rl.draw_sphere(
-            rl.Vector3(x = 2.25, y = BOARD_TOP + 0.25, z = z),
+            false,
+            palette.net_accent,
+            clock,
+        )
+        return
+    let start_x = -float<-(shown - 1) * 1.50 / 2.0
+    var slot: int = 0
+    while slot < shown:
+        let x = start_x + float<-slot * 1.50
+        let index = find_drive_kind(
+            ref_of(snapshot.disks), disk.DriveKind.usb, slot
+        )
+        var fraction = 0.0
+        if index >= 0:
+            match snapshot.disks.drives.at(ptr_uint<-index):
+                Option.some as payload:
+                    fraction = clamp_float(
+                        payload.value.used_percent / 100.0, 0.0, 1.0
+                    )
+                Option.none:
+                    pass
+        draw_drive_cage(
+            palette,
+            rl.Vector3(x = x, y = BOARD_TOP + 0.19, z = 7.00),
+            1.05,
+            0.34,
+            0.72,
+            fraction,
+            true,
+            palette.net_accent,
+            clock,
+        )
+        ## USB port on the back edge of the enclosure.
+        rl.draw_cube(
+            rl.Vector3(x = x, y = BOARD_TOP + 0.14, z = 7.38),
+            0.24,
+            0.10,
             0.06,
-            theme.dimmed(activity, ubyte<-int<-(75.0 + 180.0 * blink)),
+            theme.dimmed(palette.net_accent, 220),
         )
         slot += 1
-    ## SATA port bank, mostly for the silhouette.
-    var port: int = 0
-    while port < 4:
-        let z = 5.5 + float<-port * 0.42
-        box(
-            rl.Vector3(x = 9.8, y = BOARD_TOP + 0.12, z = z),
-            0.8,
-            0.22,
-            0.3,
-            palette.panel_alt,
-            palette.disk_accent,
+    ## Front-panel USB header link.
+    let cable: array[rl.Vector3, 2] = (
+        rl.Vector3(
+            x = start_x + float<-(shown - 1) * 1.50 + 0.55,
+            y = BOARD_TOP + 0.12,
+            z = 7.00,
+        ),
+        rl.Vector3(x = 4.40, y = BOARD_TOP + 0.12, z = 7.15),
+    )
+    trace(cable.as_span(), theme.dimmed(palette.net_accent, 100))
+
+
+function draw_drive_cage(
+    palette: theme.Theme,
+    center: rl.Vector3,
+    width: float,
+    height: float,
+    depth: float,
+    fraction: float,
+    connected: bool,
+    accent: rl.Color,
+    clock: double,
+) -> void:
+    let bottom = center.y - height / 2.0
+    ## A wireframe cage rather than a solid shell: the fill block inside is the
+    ## point, and it stays visible from every camera angle.
+    rl.draw_cube(
+        rl.Vector3(x = center.x, y = bottom, z = center.z),
+        width,
+        0.04,
+        depth,
+        theme.dimmed(palette.panel_alt, 235),
+    )
+    rl.draw_cube_wires(center, width, height, depth, theme.dimmed(accent, 170))
+    if connected:
+        let fill_height = (height - 0.12) * clamp_float(fraction, 0.0, 1.0)
+        if fill_height > 0.01:
+            let fill = drive_fill_color(palette, fraction * 100.0)
+            let fill_y = bottom + 0.04 + fill_height / 2.0
+            rl.draw_cube(
+                rl.Vector3(x = center.x, y = fill_y, z = center.z),
+                width * 0.78,
+                fill_height,
+                depth * 0.78,
+                fill,
+            )
+            rl.draw_cube(
+                rl.Vector3(
+                    x = center.x,
+                    y = bottom + 0.04 + fill_height,
+                    z = center.z,
+                ),
+                width * 0.82,
+                0.025,
+                depth * 0.82,
+                theme.mix(fill, palette.text, 0.35),
+            )
+        let blink = 0.55 + 0.45 * math.sin(
+            clock * 5.0 + double<-center.z * 2.0
         )
-        port += 1
+        rl.draw_sphere(
+            rl.Vector3(
+                x = center.x + width / 2.0 - 0.06,
+                y = center.y + height / 2.0 - 0.06,
+                z = center.z + depth / 2.0 - 0.06,
+            ),
+            0.035,
+            theme.dimmed(accent, ubyte<-int<-(70.0 + 170.0 * blink)),
+        )
+    else:
+        rl.draw_cube(
+            rl.Vector3(x = center.x, y = bottom + 0.12, z = center.z),
+            width * 0.72,
+            0.08,
+            depth * 0.72,
+            palette.bg,
+        )
+
+
+function drive_fill_color(palette: theme.Theme, percent: float) -> rl.Color:
+    if percent >= 92.0:
+        return palette.bad
+    if percent >= 80.0:
+        return palette.warn
+    return palette.disk_accent
+
+
+function find_drive_kind(
+    disks: ref[disk.DiskState],
+    kind: disk.DriveKind,
+    ordinal: int,
+) -> int:
+    var seen: int = 0
+    var index: ptr_uint = 0
+    while index < disks.drives.len():
+        match disks.drives.at(index):
+            Option.some as payload:
+                if payload.value.kind == kind:
+                    if seen == ordinal:
+                        return int<-index
+                    seen += 1
+            Option.none:
+                pass
+        index += 1
+    return -1
+
+
+function drive_count(disks: ref[disk.DiskState], kind: disk.DriveKind) -> int:
+    var count: int = 0
+    var index: ptr_uint = 0
+    while index < disks.drives.len():
+        match disks.drives.at(index):
+            Option.some as payload:
+                if payload.value.kind == kind:
+                    count += 1
+            Option.none:
+                pass
+        index += 1
+    return count
 
 
 function draw_chipset(
@@ -1329,7 +1950,7 @@ function draw_labels(
             camera,
             bounds,
             "GPU",
-            rl.Vector3(x = -3.5, y = 1.8, z = GPU_Z),
+            rl.Vector3(x = -3.5, y = 2.15, z = GPU_Z),
             palette.proc_accent,
         )
     label(
@@ -1345,6 +1966,20 @@ function draw_labels(
         "M.2",
         rl.Vector3(x = 0.0, y = 1.15, z = M2_Z),
         palette.disk_accent,
+    )
+    label(
+        camera,
+        bounds,
+        "SATA",
+        rl.Vector3(x = 9.55, y = 2.05, z = 4.85),
+        palette.disk_accent,
+    )
+    label(
+        camera,
+        bounds,
+        "USB",
+        rl.Vector3(x = 0.0, y = 1.35, z = 7.15),
+        palette.net_accent,
     )
     label(
         camera,
@@ -1578,6 +2213,45 @@ function hud_row(
     )
 
 
+## One-line storage summary for the hover panel: count, used/total, percent.
+function format_drive_summary[N](
+    sink: ref[str_buffer[N]],
+    disks: ref[disk.DiskState],
+    kind: disk.DriveKind,
+) -> void:
+    var count: int = 0
+    var total: ulong = 0
+    var used: ulong = 0
+    var index: ptr_uint = 0
+    while index < disks.drives.len():
+        match disks.drives.at(index):
+            Option.some as payload:
+                if payload.value.kind == kind:
+                    count += 1
+                    total += payload.value.total
+                    used += payload.value.used
+            Option.none:
+                pass
+        index += 1
+    if count == 0:
+        sink.assign("empty slots")
+        return
+    var used_buffer: str_buffer[24]
+    var total_buffer: str_buffer[24]
+    format.format_bytes(ref_of(used_buffer), used)
+    format.format_bytes(ref_of(total_buffer), total)
+    var percent = 0.0
+    if total > 0:
+        percent = float<-used * 100.0 / float<-total
+    sink.assign_format(f"#{count} drive")
+    if count != 1:
+        sink.append_format("s")
+    sink.append_format(
+        f" · #{used_buffer.as_str()}/#{total_buffer.as_str()}"
+    )
+    sink.append_format(f" · #{percent:.0}%")
+
+
 function draw_tooltip(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -1585,7 +2259,12 @@ function draw_tooltip(
     snapshot: ref[sample.Snapshot],
 ) -> void:
     let mouse = rl.get_mouse_position()
-    var panel = layout.rect(mouse.x + 18.0, mouse.y + 18.0, 300.0, 58.0)
+    var panel_height: float = 58.0
+    if index == 2 and snapshot.gpu.valid:
+        panel_height = 74.0
+    else if index == 1 and snapshot.memory.inventory.known:
+        panel_height = 74.0
+    var panel = layout.rect(mouse.x + 18.0, mouse.y + 18.0, 300.0, panel_height)
     if panel.x + panel.width > bounds.x + bounds.width - 12.0:
         panel.x = mouse.x - panel.width - 18.0
     if panel.y + panel.height > bounds.y + bounds.height - 12.0:
@@ -1595,7 +2274,12 @@ function draw_tooltip(
         panel, 0.08, 10, 1.0, palette.accent
     )
     var title = "? "
-    var detail = ""
+    ## Keep the formatted text in function-scope buffers: a `str` view into an
+    ## arm-local `str_buffer` would be stale by the time the tooltip is drawn.
+    var detail_buffer: str_buffer[160]
+    var detail2_buffer: str_buffer[160]
+    detail_buffer.assign("")
+    detail2_buffer.assign("")
     match index:
         0:
             title = "CPU"
@@ -1603,58 +2287,137 @@ function draw_tooltip(
             format.format_percent(ref_of(percent), snapshot.cpu.total_percent, 1)
             var temperature: str_buffer[24]
             format.format_temperature(ref_of(temperature), snapshot.cpu.temp_c)
-            var detail_buffer: str_buffer[96]
             detail_buffer.assign_format(
                 f"#{snapshot.cpu.core_count} cores"
             )
             detail_buffer.append_format(
                 f" · #{percent.as_str()} · #{temperature.as_str()}"
             )
-            detail = detail_buffer.as_str()
         1:
             title = "DDR4"
             var used: str_buffer[24]
             var total: str_buffer[24]
             format.format_bytes(ref_of(used), snapshot.memory.used)
             format.format_bytes(ref_of(total), snapshot.memory.total)
-            var detail_buffer: str_buffer[96]
             detail_buffer.assign_format(
                 f"#{snapshot.memory.used_percent:.0}%"
             )
             detail_buffer.append_format(
                 f" · #{used.as_str()} / #{total.as_str()}"
             )
-            detail = detail_buffer.as_str()
+            if snapshot.memory.inventory.known:
+                let inventory = snapshot.memory.inventory
+                let populated = inventory.populated_count()
+                detail2_buffer.assign_format(
+                    f"#{inventory.slots} slots · #{populated} populated"
+                )
+                var kind: str = ""
+                var speed: int = 0
+                var module_size: ulong = 0
+                var uniform = true
+                var dimm_index: ptr_uint = 0
+                while dimm_index < inventory.dimms.len():
+                    match inventory.dimms.at(dimm_index):
+                        Option.some as payload:
+                            if payload.value.size > 0:
+                                if module_size == 0:
+                                    module_size = payload.value.size
+                                else if payload.value.size != module_size:
+                                    uniform = false
+                                if kind.len == 0:
+                                    kind = payload.value.kind.as_str()
+                                    speed = payload.value.speed_mts
+                        Option.none:
+                            pass
+                    dimm_index += 1
+                if uniform and module_size > 0:
+                    var module_buffer: str_buffer[24]
+                    format.format_bytes(
+                        ref_of(module_buffer), module_size
+                    )
+                    detail2_buffer.append_format(
+                        f" · #{populated} × #{module_buffer.as_str()}"
+                    )
+                if kind.len > 0:
+                    detail2_buffer.append_format(f" · #{kind}")
+                    if speed > 0:
+                        detail2_buffer.append_format(f"-#{speed}")
         2:
             title = "GPU"
             if snapshot.gpu.valid:
+                if snapshot.gpu.name.len() > 0:
+                    title = snapshot.gpu.name.as_str()
                 var temperature: str_buffer[24]
                 format.format_temperature(ref_of(temperature), snapshot.gpu.temp_c)
-                var detail_buffer: str_buffer[96]
                 detail_buffer.assign_format(
-                    f"#{snapshot.gpu.utilization:.0}%"
+                    f"SM #{snapshot.gpu.utilization:.0}%"
                 )
-                detail_buffer.append_format(
-                    f" · #{temperature.as_str()} · #{snapshot.gpu.name.as_str()}"
-                )
-                detail = detail_buffer.as_str()
+                if snapshot.gpu.mem_utilization >= 0.0:
+                    detail_buffer.append_format(
+                        f" · VRAM #{snapshot.gpu.mem_utilization:.0}%"
+                    )
+                detail_buffer.append_format(f" · #{temperature.as_str()}")
+                if snapshot.gpu.sm_clock_mhz > 0:
+                    detail_buffer.append_format(
+                        f" · #{snapshot.gpu.sm_clock_mhz} MHz"
+                    )
+
+                var has_value = false
+                if snapshot.gpu.power_w >= 0.0:
+                    if snapshot.gpu.power_limit_w > 0.0:
+                        detail2_buffer.assign_format(
+                            f"#{snapshot.gpu.power_w:.0}/"
+                        )
+                        detail2_buffer.append_format(
+                            f"#{snapshot.gpu.power_limit_w:.0} W"
+                        )
+                    else:
+                        detail2_buffer.assign_format(
+                            f"#{snapshot.gpu.power_w:.0} W"
+                        )
+                    has_value = true
+                if snapshot.gpu.fan_percent >= 0.0:
+                    if has_value:
+                        detail2_buffer.append_format(" · ")
+                    detail2_buffer.append_format(
+                        f"fan #{snapshot.gpu.fan_percent:.0}%"
+                    )
+                    has_value = true
+                if snapshot.gpu.encoder >= 0.0:
+                    if has_value:
+                        detail2_buffer.append_format(" · ")
+                    detail2_buffer.append_format(
+                        f"enc #{snapshot.gpu.encoder:.0}%"
+                    )
+                    has_value = true
+                if snapshot.gpu.decoder >= 0.0:
+                    if has_value:
+                        detail2_buffer.append_format(" · ")
+                    detail2_buffer.append_format(
+                        f"dec #{snapshot.gpu.decoder:.0}%"
+                    )
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign(
+                        "aggregate SM activity, schematic layout"
+                    )
             else:
-                detail = "PCIe x16 slot"
+                detail_buffer.assign("PCIe x16 slot")
         3:
             title = "CHIPSET"
-            var detail_buffer: str_buffer[96]
             detail_buffer.assign_format(
                 f"R #{snapshot.disks.read_rate:.0} B/s · W #{snapshot.disks.write_rate:.0} B/s"
             )
-            detail = detail_buffer.as_str()
         4:
             title = "M.2 NVMe"
-            detail = "storage traces · live activity"
+            format_drive_summary(
+                ref_of(detail_buffer),
+                ref_of(snapshot.disks),
+                disk.DriveKind.nvme,
+            )
         5:
             title = "LAN"
             match snapshot.network.selected_interface():
                 Option.some as payload:
-                    var detail_buffer: str_buffer[96]
                     detail_buffer.assign_format(
                         f"#{payload.value.name.as_str()}"
                     )
@@ -1664,20 +2427,56 @@ function draw_tooltip(
                     detail_buffer.append_format(
                         f" · ↑#{payload.value.tx_rate:.0}"
                     )
-                    detail = detail_buffer.as_str()
                 Option.none:
-                    detail = "no active interface"
+                    detail_buffer.assign("no active interface")
+        6:
+            title = "SATA"
+            format_drive_summary(
+                ref_of(detail_buffer),
+                ref_of(snapshot.disks),
+                disk.DriveKind.sata,
+            )
         _:
-            detail = ""
-    font.draw(font.TextSize.sm, title, panel.x + 12.0, panel.y + 9.0, palette.accent)
+            title = "USB"
+            format_drive_summary(
+                ref_of(detail_buffer),
+                ref_of(snapshot.disks),
+                disk.DriveKind.usb,
+            )
+    if index == 2 and snapshot.gpu.valid:
+        draw.text_fitted(
+            font.TextSize.sm,
+            title,
+            panel.x + 12.0,
+            panel.y + 9.0,
+            panel.width - 24.0,
+            palette.accent,
+        )
+    else:
+        font.draw(
+            font.TextSize.sm,
+            title,
+            panel.x + 12.0,
+            panel.y + 9.0,
+            palette.accent,
+        )
     draw.text_fitted(
         font.TextSize.xs,
-        detail,
+        detail_buffer.as_str(),
         panel.x + 12.0,
         panel.y + 31.0,
         panel.width - 24.0,
         palette.muted,
     )
+    if detail2_buffer.len() > 0:
+        draw.text_fitted(
+            font.TextSize.xs,
+            detail2_buffer.as_str(),
+            panel.x + 12.0,
+            panel.y + 45.0,
+            panel.width - 24.0,
+            palette.dim,
+        )
 
 
 function hover_at(camera: rl.Camera3D, bounds: rl.Rectangle) -> Hover:
@@ -1695,7 +2494,7 @@ function hover_at(camera: rl.Camera3D, bounds: rl.Rectangle) -> Hover:
         max = rl.Vector3(x = 0.0, y = 0.0, z = 0.0),
     )
     var index = 0
-    while index < 6:
+    while index < 8:
         let candidate = component_box(index)
         let hit = rl.get_ray_collision_box(ray, candidate)
         if hit.hit and (best < 0 or hit.distance < best_distance):
@@ -1728,9 +2527,17 @@ function component_box(index: int) -> rl.BoundingBox:
             min = rl.Vector3(x = -2.6, y = 0.45, z = -7.6),
             max = rl.Vector3(x = 2.6, y = 1.2, z = -5.2),
         )
-        _: rl.BoundingBox(
+        5: rl.BoundingBox(
             min = rl.Vector3(x = 7.4, y = 0.45, z = -8.0),
             max = rl.Vector3(x = 10.7, y = 1.8, z = -5.8),
+        )
+        6: rl.BoundingBox(
+            min = rl.Vector3(x = 9.2, y = 0.45, z = 4.2),
+            max = rl.Vector3(x = 10.3, y = 1.45, z = 6.7),
+        )
+        _: rl.BoundingBox(
+            min = rl.Vector3(x = -2.3, y = 0.45, z = 6.55),
+            max = rl.Vector3(x = 2.3, y = 1.0, z = 7.5),
         )
 
 

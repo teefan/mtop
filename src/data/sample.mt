@@ -41,7 +41,7 @@ extending Snapshot:
     public editable function release() -> void:
         this.system.release()
         this.cpu.release()
-        this.memory.used_history.clear()
+        this.memory.release()
         this.network.release()
         this.disks.release()
         this.processes.release()

@@ -118,6 +118,27 @@ function test_parent_device() -> void:
 
 
 @[test]
+function test_drive_classification() -> void:
+    expect(disk.drive_kind("nvme0n1", false) == disk.DriveKind.nvme)
+    expect(disk.drive_kind("sda", false) == disk.DriveKind.sata)
+    expect(disk.drive_kind("sdb", true) == disk.DriveKind.usb)
+    expect(disk.drive_line_external("E:ID_BUS=usb"))
+    expect(disk.drive_line_external(
+        "E:ID_PATH=pci-0000:00:14.0-usb-0:9.2:1.0-scsi-0:0:0:0"
+    ))
+    expect(not disk.drive_line_external("E:ID_BUS=ata"))
+    expect(not disk.drive_line_external(
+        "E:ID_PATH=pci-0000:06:00.0-nvme-1"
+    ))
+    expect(disk.is_virtual_device("loop0"))
+    expect(disk.is_virtual_device("dm-0"))
+    expect(disk.is_virtual_device("md127"))
+    expect(disk.is_virtual_device("zram0"))
+    expect(not disk.is_virtual_device("sda"))
+    expect(not disk.is_virtual_device("nvme0n1"))
+
+
+@[test]
 function test_mount_filter() -> void:
     expect(disk.wanted_mount("/dev/nvme0n1p2", "/", "ext4"))
     expect(disk.wanted_mount("/dev/sda1", "/home", "btrfs"))

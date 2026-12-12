@@ -28,8 +28,8 @@ resize.
 | CPU model, frequency | Yes | `/proc/cpuinfo`, `/sys/.../cpufreq` |
 | CPU temperature | Yes | hwmon `coretemp`/`k10temp`/`zenpower`, thermal-zone fallback |
 | Load average, uptime | Yes | `/proc/loadavg`, `/proc/uptime` |
-| Memory + swap | Yes | used/available/cached/free, swap meters |
-| Disk capacity | Yes | real mounts only, statvfs |
+| Memory + swap | Yes | used/available/cached/free, real DIMM slots, swap meters |
+| Disk capacity | Yes | real mounts, statvfs; physical-drive grouping with USB classification |
 | Disk I/O | Yes | aggregate read/write from `/proc/diskstats` |
 | Network graphs | Yes | per-interface, auto-selected by traffic, down/up |
 | Network totals | Yes | session totals plus current rate |
@@ -45,8 +45,8 @@ resize.
 | Options UI | Yes | live settings overlay |
 | Config persistence | Yes | `~/.config/mtop/mtop.conf` |
 | Battery meter | Yes | header pill: percent, charge state, time left |
-| GPU card (optional) | Yes | NVIDIA streamed `nvidia-smi`; AMD sysfs |
-| 3D mainboard | Yes | MTop-only: core heat, DIMM fill, fans, live packets |
+| GPU card (optional) | Yes | NVIDIA streamed `nvidia-smi`; AMD sysfs; aggregate SM die |
+| 3D mainboard | Yes | MTop-only: core heat, DIMM fill, GPU die, live packets |
 | Presets | Deferred | one clean default layout first |
 | Logs/update check | Out of scope | not a monitor decision |
 
@@ -122,15 +122,17 @@ line. This matches btop's method and is independent of sample interval.
 | CPU frequency | `/proc/cpuinfo`, `scaling_cur_freq` fallback |
 | CPU temperature | `/sys/class/hwmon/*/temp*_input` + `name` |
 | Memory / swap | `/proc/meminfo` |
+| DIMM slots / modules | `/run/udev/data/+dmi:id` (world-readable udev DMI) |
 | Load / uptime | `/proc/loadavg`, `/proc/uptime` |
 | Network | `/proc/net/dev`, `operstate`, one `ip -o -4 addr` call |
 | Disk capacity | `/proc/self/mounts` + `statvfs(3)` |
+| Drive model / bus | `/run/udev/data/b<major>:<minor>` (USB vs internal) |
 | Disk I/O | `/proc/diskstats` |
 | Processes | `/proc/<pid>/{stat,status,comm,cmdline}` |
 | Users | `/etc/passwd` |
 | Battery | `/sys/class/power_supply/BAT*/` |
 | OS / kernel | `/etc/os-release`, `/proc/sys/kernel/osrelease` |
-| NVIDIA GPU | `nvidia-smi -lms 1000`, streamed |
+| NVIDIA GPU | `nvidia-smi -lms 1000`, streamed; utilization, VRAM, clocks, power, fan, encoder/decoder |
 | AMD GPU | `/sys/class/drm/card*/device/` + hwmon |
 
 ## 5. Visual design
@@ -191,21 +193,40 @@ meaning.
   logical core sits in a 4×4 (up to 6×6/8×8) grid; the die color is
   `theme.heat(percent)` and hot cores get a translucent halo. The glass lid is
   wireframe only so the heat map is readable from every angle.
-- **Memory** — four DIMMs. The lower part of each stick is a fill band whose
-  height is `used / total`; the top face uses the memory accent. A keying notch,
-  gold contact edge, and dark heat spreader make it read as hardware.
-- **GPU** — a PCIe card with two spinning fans whose speed follows utilization,
-  a heat-colored edge strip, VRAM chips, and a glowing shroud. An empty machine
-  shows the bare slot.
-- **Storage** — two M.2 sticks, a SATA bank, and activity LEDs. Disk read/write
-  rates spawn packets along the M.2 → PCH → CPU trace.
+- **Memory** — real DIMM sockets from the udev DMI record.  Each populated
+  module is a PCB with eight memory packages per face; the package windows
+  fill progressively so their sum is the system-wide used ratio, and a thin
+  top gauge shows the overall level.  Empty sockets show contacts and a dark
+  cavity.  Memory pages interleave across channels, so the fill is honestly an
+  aggregate, not a per-stick figure.  Four slots use the wide pitch; 5–8 slots
+  switch to the dense server pitch.  When the DMI record is absent the board
+  keeps its four-slot schematic.
+- **GPU** — a PCIe card with a raised die between two fans. The die carries an
+  8 × 4 **SM lane grid**: the lit count is the real aggregate `utilization.gpu`
+  (the distribution is schematic, because consumer drivers do not expose
+  per-SM counters). Eight VRAM packages track `utilization.memory`, NVENC and
+  NVDEC tiles light independently, a four-segment bar shows `power.draw /
+  power.limit`, and the fans use the measured `fan.speed` (`0 %` is a real
+  zero-fan stop). An empty machine shows the bare slot. The hover reports SM,
+  VRAM, clocks, power, fan, and encoder/decoder values; no per-tensor-core
+  activity is implied because `nvidia-smi` cannot report it.
+- **Storage** — the M.2 slots, a two-bay internal SATA cage, and a row of
+  external USB enclosures.  Every cage is a wireframe shell with a solid fill
+  block inside, so a drive visibly contains something; the block height and
+  color track `used / total` (gold, amber near 80 %, rose near 92 %).  Empty
+  bays show a dark cavity instead of a fake drive.  Drive grouping is by
+  physical device: partitions sum, btrfs subvolumes count once, and USB-SATA
+  bridges are classified external from their udev path even when the bridge
+  reports an ATA bus.  Disk read/write rates spawn packets along the
+  M.2 → PCH → CPU trace.
 - **Network** — an RJ45 cage, link LEDs, and the NIC. Download packets run from
   the port toward the CPU; upload packets run the other way.
 - **Board details** — VRM heatsinks, 24-pin ATX, 8-pin EPS, chipset fan, CMOS
   cell, audio island, SATA/front-panel headers, mounting holes, silkscreen, and
   a floor grid.
-- **Motion** — CPU dies breathe with load, DIMM fills pulse, GPU/chipset fans
-  spin, and packet orbs carry a short spark and trail. Packets are drawn over
+- **Motion** — CPU dies breathe with load, DIMM fills pulse, the GPU/chipset
+  fans spin from the measured or estimated speed (a zero-fan stop stays
+  still), and packet orbs carry a short spark and trail. Packets are drawn over
   the components (depth test disabled) so a busy trace never disappears behind
   a DIMM.
 - **Camera** — drag to orbit, wheel to zoom, arrow keys to nudge, `V` to reset,
@@ -215,8 +236,10 @@ meaning.
 - **Fill gauge** — DIMM fill is drawn as thin panels on all four faces plus a
   bright level edge, not a solid block, so a 30% stick does not look full from
   above.
-- **Hover** — a ray-box test over the CPU, DIMMs, GPU, PCH, M.2, and LAN draws a
-  highlight and a live tooltip.
+- **Hover** — a ray-box test over the CPU, DIMMs, GPU, PCH, M.2, SATA, USB,
+  and LAN draws a highlight and a live tooltip.  The DDR4 tooltip reports the
+  slot/module count; the storage groups report drive count, used/total, and
+  fill percentage.
 
 The HUD shows the same CPU/MEM/NET/DISK/GPU rows as the dashboard, the number
 of live packets, and a core-heat legend. The header, footer, theme, and options
@@ -304,6 +327,10 @@ Unknown keys are preserved on save so a newer build does not erase settings.
 | Memory | app delta small; Raylib/Mesa baseline dominates RSS |
 | Binary | ≤ 12 MB debug, ≤ 4 MB release |
 
+Measured steady-state sampling is 4.5–6.6 ms typical at ~630 processes.  A busy
+host can occasionally make one wall-clock sample ~25 ms; the hidden smoke's
+40 ms ceiling is the gate, not the 12 ms target.
+
 The sampler caches per-PID strings, rereads only `stat` for known processes,
 and uses fixed ring buffers. If sampling ever exceeds the budget, the next step
 is a worker thread (`std.thread` + double-buffered snapshot), not a faster
@@ -312,7 +339,11 @@ parser that hides the stall.
 ## 9. Testing
 
 - `tests/parse_test.mt` — synthetic `/proc/stat`, `/proc/meminfo`,
-  `/proc/net/dev`, `/proc/diskstats`, and `/proc/<pid>/stat` fixtures.
+  `/proc/net/dev`, `/proc/diskstats`, and `/proc/<pid>/stat` fixtures; drive
+  bus classification and virtual-device filters.
+- `tests/dimm_test.mt` — populated/empty DIMM slots from a synthetic udev DMI
+  record.
+- `tests/gpu_test.mt` — NVIDIA CSV telemetry and `[N/A]` sentinels.
 - `tests/format_test.mt` — bytes, rates, durations, temperatures, percentages.
 - `tests/theme_test.mt` — btop theme parsing, hex colors, fallback.
 - `tests/config_test.mt` — defaults, unknown-key preservation, round trip.
@@ -347,13 +378,19 @@ Risks, in order:
    string is reread. Mitigation: per-PID cache and `stat`-only refresh.
 2. **GPU breadth.** NVIDIA uses a streaming `nvidia-smi -lms 1000` child; AMD
    uses sysfs. Neither is required for v0.1 to be useful; the card hides
-   cleanly.
-3. **Font atlas coverage.** Process names can contain arbitrary UTF-8.
+   cleanly. Only aggregate utilization is guaranteed: the SM lane grid is
+   schematic, and per-SM/per-tensor counters are not part of the public
+   consumer interface.
+3. **DIMM inventory.** SMBIOS is root-only. MTop reads the world-readable udev
+   DMI record; when udev is absent the board keeps its four-slot schematic and
+   the tooltip omits the slot line. USB-SATA bridges are classified external
+   from the udev path because their `ID_BUS` can still say `ata`.
+4. **Font atlas coverage.** Process names can contain arbitrary UTF-8.
    Inter plus a DejaVu fallback covers ordinary desktop processes; invalid
    names are shown lossily rather than aborting a refresh.
-4. **Theme drift.** btop's theme key set can grow. Unknown keys are ignored and
+5. **Theme drift.** btop's theme key set can grow. Unknown keys are ignored and
    a missing key falls back to the built-in palette.
-5. **Wayland window control.** Same limitation as Veil: the compositor owns
+6. **Wayland window control.** Same limitation as Veil: the compositor owns
    placement. MTop does not persist position, only size.
 
 The project deliberately does not promise btop's presets, logging, or update
@@ -367,7 +404,8 @@ check in v0.1. Those are not monitor decisions; the parity table is explicit.
 - [x] Fixed-history model and sampling loop
 - [x] UI shell, cards, graphs, process table, inspector
 - [x] Filter, sort, tree, pause, signals, help, options
-- [x] 3D mainboard: core heat, DIMM fill, fans, packets, hover
+- [x] 3D mainboard: core heat, real DIMM slots, GPU die, drive fill cages,
+      packets, hover
 - [x] btop theme import and config persistence
 - [x] Hidden-window screenshots and soak
 - [x] Feasibility report

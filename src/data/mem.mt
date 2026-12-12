@@ -1,5 +1,6 @@
 ## Memory and swap from `/proc/meminfo`.
 
+import data.dimm as dimm
 import data.io as io
 import data.parse as parse
 import history
@@ -22,6 +23,7 @@ public struct MemState:
     swap_percent: float
 
     used_history: history.History
+    inventory: dimm.Inventory
 
 
 extending MemState:
@@ -42,9 +44,15 @@ extending MemState:
             free_percent = 0.0,
             swap_percent = 0.0,
             used_history = history.History.create(),
+            inventory = dimm.Inventory.create(),
         )
 
+    public editable function release() -> void:
+        this.used_history.clear()
+        this.inventory.release()
+
     public editable function refresh() -> void:
+        this.inventory.ensure()
         match io.read_text("/proc/meminfo"):
             Option.none:
                 return
@@ -121,6 +129,13 @@ extending MemState:
             this.swap_percent = percent(this.swap_used, swap_total)
         else:
             this.swap_percent = 0.0
+
+        ## A DMI record can name slots but omit the populated modules.  An
+        ## "all empty" inventory with installed RAM is a bad record, not an
+        ## empty machine; fall back to the four-slot schematic.
+        if this.total > 0 and this.inventory.known:
+            if this.inventory.populated_count() == 0:
+                this.inventory.known = false
 
         this.used_history.push(this.used_percent)
 

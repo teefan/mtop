@@ -32,3 +32,31 @@ function test_point_on_path() -> void:
     let finish = board.point_on_path(path.as_span(), 1.0)
     expect_eq(finish.x, 2.0)
     expect_eq(finish.z, 2.0)
+
+
+@[test]
+function test_gpu_lanes_and_power() -> void:
+    expect_eq(board.gpu_lane_fill(0.0), 0.0)
+    expect_eq(board.gpu_lane_fill(50.0), 16.0)
+    expect_eq(board.gpu_lane_fill(100.0), 32.0)
+    expect_eq(board.gpu_lane_fill(-5.0), 0.0)
+    expect_eq(board.gpu_lane_fill(150.0), 32.0)
+    expect_eq(board.power_segments(-1.0, 180.0), 0)
+    expect_eq(board.power_segments(30.0, 180.0), 1)
+    expect_eq(board.power_segments(100.0, 180.0), 3)
+    expect_eq(board.power_segments(180.0, 180.0), 4)
+    expect_eq(board.power_segments(200.0, 180.0), 4)
+    expect_eq(board.power_segments(50.0, 0.0), 0)
+
+
+@[test]
+function test_chip_fill() -> void:
+    expect_eq(board.chip_fill(0.0, 0, 8), 0.0)
+    expect_eq(board.chip_fill(1.0, 7, 8), 1.0)
+    let partial = board.chip_fill(0.36, 2, 8)
+    expect(partial > 0.87 and partial < 0.89)
+    expect_eq(board.chip_fill(0.36, 3, 8), 0.0)
+    expect_eq(board.chip_fill(0.5, 3, 8), 1.0)
+    expect_eq(board.chip_fill(0.5, 4, 8), 0.0)
+    expect_eq(board.chip_fill(0.5, -1, 8), 0.0)
+    expect_eq(board.chip_fill(0.5, 8, 8), 0.0)
