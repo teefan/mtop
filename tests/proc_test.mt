@@ -4,6 +4,7 @@ import data.proc as procs
 import std.string as string
 import std.vec as vec
 
+
 function make_process(pid: int, ppid: int, cpu: float, memory: ulong) -> procs.Process:
     return procs.Process(
         pid = pid,
@@ -24,6 +25,7 @@ function make_process(pid: int, ppid: int, cpu: float, memory: ulong) -> procs.P
         collapsed = false,
     )
 
+
 function release_all(values: ref[vec.Vec[procs.Process]]) -> void:
     var index: ptr_uint = 0
     while index < values.len():
@@ -38,6 +40,7 @@ function release_all(values: ref[vec.Vec[procs.Process]]) -> void:
         index += 1
     values.release()
 
+
 @[test]
 function test_sort_cpu() -> void:
     var values = vec.Vec[procs.Process].create()
@@ -50,6 +53,7 @@ function test_sort_cpu() -> void:
     expect_eq(values.at(2).unwrap().pid, 1)
     release_all(ref_of(values))
 
+
 @[test]
 function test_sort_memory_and_name() -> void:
     var values = vec.Vec[procs.Process].create()
@@ -60,6 +64,7 @@ function test_sort_memory_and_name() -> void:
     procs.sort_processes(ref_of(values), procs.ProcSort.name, false)
     expect_eq(values.at(0).unwrap().pid, 10)
     release_all(ref_of(values))
+
 
 @[test]
 function test_filter() -> void:
@@ -73,6 +78,7 @@ function test_filter() -> void:
     expect(procs.matches_filter(process, "TEEFAN"))
     expect(procs.matches_filter(process, "4242"))
     expect(not procs.matches_filter(process, "firefox"))
+
 
 @[test]
 function test_tree_rows() -> void:
@@ -102,6 +108,7 @@ function test_tree_rows() -> void:
     expect_eq(child_depth, 1)
     expect_eq(grandchild_depth, 2)
     release_all(ref_of(values))
+
 
 @[test]
 function test_flat_filter_rows() -> void:

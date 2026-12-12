@@ -12,6 +12,7 @@ public struct History:
     head: ptr_uint
     count: ptr_uint
 
+
 extending History:
     public static function create() -> History:
         return History(
@@ -76,7 +77,7 @@ extending History:
         while index < this.count:
             total += double<-this.at(index)
             index += 1
-        return float<-(total / double<-this.count)
+        return float<-(total / this.count)
 
     ## Copy the newest `width` samples into `out` (oldest first) for a graph of
     ## exactly `width` columns.  Missing history on the right is the last value,

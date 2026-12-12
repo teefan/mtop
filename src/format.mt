@@ -45,6 +45,7 @@ public function format_bytes[N](sink: ref[str_buffer[N]], value: ulong) -> void:
     amount /= 1024.0
     sink.assign_format(f"#{amount:.1} PiB")
 
+
 ## Network and disk rates.  `value` is bytes per second.
 public function format_rate[N](sink: ref[str_buffer[N]], value: double) -> void:
     sink.clear()
@@ -57,9 +58,11 @@ public function format_rate[N](sink: ref[str_buffer[N]], value: double) -> void:
     else:
         sink.assign_format(f"#{(value / (1024.0 * 1024.0 * 1024.0)):.2} GiB/s")
 
+
 ## Total bytes transferred this session.
 public function format_transfer[N](sink: ref[str_buffer[N]], value: ulong) -> void:
     format_bytes(sink, value)
+
 
 ## `3d 14h`, `2h 09m`, `14m 03s`, `42s`.  Padding is manual because format
 ## strings support precision and integer bases, not zero-padded widths.
@@ -84,8 +87,13 @@ public function format_duration[N](sink: ref[str_buffer[N]], seconds: ulong) -> 
     else:
         sink.assign_format(f"#{secs}s")
 
+
 ## `62.4%`, `7%`, or `--` when the caller passes a negative value.
-public function format_percent[N](sink: ref[str_buffer[N]], value: float, decimals: int) -> void:
+public function format_percent[N](
+    sink: ref[str_buffer[N]],
+    value: float,
+    decimals: int,
+) -> void:
     sink.clear()
     if value < 0.0:
         sink.assign("--")
@@ -96,6 +104,7 @@ public function format_percent[N](sink: ref[str_buffer[N]], value: float, decima
     else:
         sink.assign_format(f"#{value:.2}%")
 
+
 ## `42°C`, or `--` when the sensor is absent.
 public function format_temperature[N](sink: ref[str_buffer[N]], celsius: float) -> void:
     sink.clear()
@@ -103,6 +112,7 @@ public function format_temperature[N](sink: ref[str_buffer[N]], celsius: float) 
         sink.assign("--")
     else:
         sink.assign_format(f"#{celsius:.0}°C")
+
 
 ## `1.40 GHz`, `800 MHz`.
 public function format_frequency[N](sink: ref[str_buffer[N]], megahertz: float) -> void:
@@ -113,6 +123,7 @@ public function format_frequency[N](sink: ref[str_buffer[N]], megahertz: float) 
         sink.assign_format(f"#{(megahertz / 1000.0):.2} GHz")
     else:
         sink.assign_format(f"#{megahertz:.0} MHz")
+
 
 ## Compact unsigned number for PID-like counters.
 public function format_count[N](sink: ref[str_buffer[N]], value: ulong) -> void:

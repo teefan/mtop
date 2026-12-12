@@ -1,7 +1,7 @@
 ## Human formatting, checked without a window.
 
 import format
-import std.string as string
+
 
 @[test]
 function test_bytes() -> void:
@@ -21,6 +21,7 @@ function test_bytes() -> void:
     format.format_bytes(ref_of(buffer), three_gib)
     expect_eq(buffer.as_str(), "3.00 GiB")
 
+
 @[test]
 function test_rates() -> void:
     var buffer: str_buffer[64]
@@ -30,6 +31,7 @@ function test_rates() -> void:
     expect_eq(buffer.as_str(), "2.0 KiB/s")
     format.format_rate(ref_of(buffer), 5.0 * 1024.0 * 1024.0)
     expect_eq(buffer.as_str(), "5.0 MiB/s")
+
 
 @[test]
 function test_duration() -> void:
@@ -42,6 +44,7 @@ function test_duration() -> void:
     expect_eq(buffer.as_str(), "1h 01m")
     format.format_duration(ref_of(buffer), 90061)
     expect_eq(buffer.as_str(), "1d 1h")
+
 
 @[test]
 function test_percent_temperature_frequency() -> void:
@@ -58,6 +61,7 @@ function test_percent_temperature_frequency() -> void:
     expect_eq(buffer.as_str(), "3.60 GHz")
     format.format_frequency(ref_of(buffer), 800.0)
     expect_eq(buffer.as_str(), "800 MHz")
+
 
 @[test]
 function test_count() -> void:

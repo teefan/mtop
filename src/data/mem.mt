@@ -24,6 +24,7 @@ public struct MemState:
     sample_count: ptr_uint
     used_history: history.History
 
+
 extending MemState:
     public static function create() -> MemState:
         return MemState(
@@ -126,7 +127,8 @@ extending MemState:
 
         this.used_history.push(this.used_percent)
 
+
 function percent(value: ulong, total: ulong) -> float:
     if total == 0:
         return 0.0
-    return float<-(double<-value * 100.0 / double<-total)
+    return (value * 100.0 / total)

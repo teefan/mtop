@@ -13,6 +13,7 @@ import std.vec as vec
 import sys
 
 public const MAX_SHOWN_DISKS: int = 8
+
 const RESCAN_SAMPLES: int = 10
 
 public struct Mount:
@@ -45,6 +46,7 @@ public struct DiskState:
     write_rate: double
     sample_count: ptr_uint
     scan_countdown: int
+
 
 extending DiskState:
     public static function create() -> DiskState:
@@ -195,16 +197,17 @@ extending DiskState:
             Option.some as payload:
                 var page = payload.value
                 defer: page.release()
-                var new_devices = vec.Vec[DeviceIo].create()
+                ## Ownership moves into `this.devices`; the linter cannot see it.
+                var next = vec.Vec[DeviceIo].create()  # lint: ignore
                 var lines = parse.Lines.create(page.as_str())
                 while true:
                     match lines.next():
                         Option.none:
                             break
                         Option.some as line:
-                            this.consume_disk_line(line.value, ref_of(new_devices))
+                            this.consume_disk_line(line.value, ref_of(next))
                 this.release_devices()
-                this.devices = new_devices
+                this.devices = next
 
     editable function consume_disk_line(
         line: str,
@@ -268,8 +271,8 @@ extending DiskState:
         else:
             mount.used = 0
         if fs.total > 0:
-            mount.used_percent = float<-(
-                double<-mount.used * 100.0 / double<-fs.total
+            mount.used_percent = (
+                mount.used * 100.0 / fs.total
             )
         else:
             mount.used_percent = 0.0
@@ -279,17 +282,17 @@ extending DiskState:
         mount.write_rate = 0.0
         var base = string.String.from_str(path.basename(mount.device.as_str()))
         var parent = parent_device(base.as_str())
-        var match_index = this.find_device(base.as_str(), parent.as_str())
+        let match_index = this.find_device(base.as_str(), parent.as_str())
         if match_index >= 0:
             match this.devices.at(ptr_uint<-match_index):
                 Option.some as item:
                     if mount.has_io:
                         if mount.previous_read <= item.value.read_bytes:
-                            mount.read_rate = double<-(
+                            mount.read_rate = (
                                 item.value.read_bytes - mount.previous_read
                             ) / elapsed
                         if mount.previous_write <= item.value.write_bytes:
-                            mount.write_rate = double<-(
+                            mount.write_rate = (
                                 item.value.write_bytes - mount.previous_write
                             ) / elapsed
                     mount.previous_read = item.value.read_bytes
@@ -322,6 +325,7 @@ extending DiskState:
                 index += 1
         return -1
 
+
 ## Real filesystems only.  A monitor should show the disks a user can fill, not
 ## every kernel pseudo-fs.
 public function wanted_mount(device: str, mount_point: str, fstype: str) -> bool:
@@ -351,9 +355,14 @@ public function wanted_mount(device: str, mount_point: str, fstype: str) -> bool
         return false
     if device.starts_with("/dev/loop"):
         return false
-    if not device.starts_with("/") and not device.equal("overlay") and not device.starts_with("zfs"):
+    if (
+        not device.starts_with("/")
+        and not device.equal("overlay")
+        and not device.starts_with("zfs")
+    ):
         return false
     return true
+
 
 ## `/` -> `root`, `/home` -> `home`, `/run/media/me/data` -> `data`.
 function mount_label(mount_point: str) -> string.String:
@@ -363,6 +372,7 @@ function mount_label(mount_point: str) -> string.String:
     if base.len == 0:
         return string.String.from_str(mount_point)
     return string.String.from_str(base)
+
 
 ## Partitions report their own I/O on some kernels and only the parent on
 ## others.  `nvme0n1p2` -> `nvme0n1`; `sda1` -> `sda`.

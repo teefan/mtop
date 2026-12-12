@@ -2,9 +2,9 @@
 
 import std.fs as fs
 import std.path as path
-import std.raylib as rl
 import std.string as string
 import ui.theme as theme
+
 
 @[test]
 function test_hex_colors() -> void:
@@ -32,6 +32,7 @@ function test_hex_colors() -> void:
         Option.none:
             expect(false)
 
+
 @[test]
 function test_rgb_colors() -> void:
     match theme.parse_color("12 34 56"):
@@ -44,12 +45,14 @@ function test_rgb_colors() -> void:
     expect(theme.parse_color("not a color").is_none())
     expect(theme.parse_color("#zzzzzz").is_none())
 
+
 @[test]
 function test_default_theme() -> void:
     let palette = theme.default_theme()
     expect_eq(palette.accent.r, 126)
     expect_eq(palette.accent.g, 217)
     expect_eq(palette.accent.b, 160)
+
 
 @[test]
 function test_btop_theme() -> void:
@@ -83,9 +86,10 @@ function test_btop_theme() -> void:
     expect_eq(palette.mem_used.r, 170)
     let _ = fs.remove(file.as_str())
 
+
 @[test]
 function test_mix_heat() -> void:
-    var palette = theme.default_theme()
+    let palette = theme.default_theme()
     let blended = theme.mix(palette.cpu_lo, palette.cpu_hi, 0.5)
     expect(blended.r > palette.cpu_lo.r or blended.r < palette.cpu_hi.r)
     let hot = theme.heat(palette, 100.0)

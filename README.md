@@ -1,0 +1,251 @@
+# MTop
+
+**A native Linux system monitor, on par with btop and built for a real window.**
+
+MTop shows CPU, memory, disks, network, processes, battery, and NVIDIA/AMD GPU
+telemetry in one dense, keyboard-and-mouse Raylib window. It is written in
+**Milk Tea 0.29.9** and compiled to C; there is no hand-written C in the app.
+
+![MTop](docs/mtop.png)
+
+*The default 1600×1000 view: total CPU with a 60-second graph, per-core heat,
+memory and swap, network up/down, disk capacity and I/O, and a sortable process
+table with a live inspector. The bar at the top is the machine, not the
+terminal.*
+
+## Why another monitor?
+
+btop is excellent, but it is a terminal program: braille cells, a fixed cell
+grid, and keyboard-first interaction. MTop keeps every btop decision — the same
+`/proc` truth, the same process controls, the same themes — and spends the GUI
+budget on things a terminal cannot do:
+
+- a real 60 fps graph with one pixel per sample and a smooth area;
+- actual typography (Inter at five sizes), not a 10-pixel bitmap;
+- click-to-sort column headers, exact row hit-testing, wheel scrolling;
+- an always-visible process inspector with TERM/KILL/STOP/CONT buttons;
+- **drop-in btop `.theme` import**;
+- a native options panel and a 60-second config.
+
+The parity matrix is in [`design/mtop.md`](design/mtop.md), and the feasibility
+report is in [`design/feasibility.md`](design/feasibility.md).
+
+## Features
+
+- **CPU** — total and per-core usage, model, frequency, package temperature,
+  load averages, uptime, 60 s history, per-core heat grid.
+- **Memory** — used / available / cached / free, swap, stacked meters.
+- **Network** — per-interface download/upload rates, session totals, auto-scale
+  graphs, IPv4 address, `N` cycles interfaces.
+- **Disks** — real mounts only, capacity bars, aggregate and per-mount I/O.
+- **Processes** — CPU, memory, user, state, threads, command; sortable columns;
+  live filter; tree view with collapsible nodes; pause; inspector with parent,
+  nice, start time, RSS/VSZ, disk I/O, executable, and signals.
+- **GPU** — NVIDIA via a one-second `nvidia-smi` stream; AMD via sysfs.
+- **Battery** — percentage, charge state, estimated time remaining.
+- **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
+  standard directories.
+- **Read-only by default** — the only writes are your own config and an explicit
+  signal you send from the inspector.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Click a column header | Sort by it; click again to reverse |
+| Click a process row | Select it and update the inspector |
+| Click a tree arrow | Collapse or expand that node |
+| Mouse wheel | Scroll the process table |
+| `Up` / `Down` | Move selection |
+| `Page Up` / `Page Down` | Move one screen |
+| `Home` / `End` | First / last row |
+| `/` or `F` | Focus the filter |
+| `Esc` | Close the filter/overlay, or clear the filter |
+| `T` | Tree view |
+| `S` | Cycle the sort column |
+| `R` | Reverse the sort |
+| `Space` | Pause or resume the process list |
+| `K` | Signal menu for the selected PID |
+| `N` | Next network interface |
+| `F1` / `?` | Help |
+| `O` / `F2` | Options |
+| `Q` | Quit |
+
+The inspector's **TERM / KILL / STOP / CONT** buttons and the signal menu send
+real POSIX signals. Everything else is read-only.
+
+## Screens
+
+| Help | Options |
+|---|---|
+| ![Help](docs/help.png) | ![Options](docs/options.png) |
+
+| Signals | Filter |
+|---|---|
+| ![Signals](docs/signal.png) | ![Filter](docs/filter.png) |
+
+| Process tree |
+|---|
+| ![Tree](docs/tree.png) |
+
+## Build and run
+
+```bash
+./scripts/check-toolchain.sh   # pin, check, lint, format, tests, hidden smoke
+./test.sh                      # fast gate
+./test.sh --full               # + 600-frame hidden smoke
+./play.sh                      # build and launch the debug binary
+./play.sh --release            # build and launch the release binary
+```
+
+The project pins Milk Tea **0.29.9** at
+`~/.local/opt/mtc/0.29.9/bin/mtc`. Set `MTC_BIN` to override. The compiler
+emits C and links the vendored Raylib, Raygui, and libuv.
+
+Supported platform: **Linux only**. There is no Windows or macOS target.
+
+## CLI
+
+```text
+mtop [options]
+
+  --config PATH       configuration file
+  --no-config         do not load the config file
+  --theme NAME        start with a theme
+  --interval MS       sample interval (250..10000)
+  --hidden            start with the window hidden
+  --smoke N           run N hidden frames and exit
+  --screenshot PATH   write a PNG after --screenshot-frame
+  --screenshot-frame N
+  -h, --help          show this help
+  -V, --version       show the version
+```
+
+Headless runs never map a window and print one machine-readable line:
+
+```text
+mtop smoke frames=1800 samples=31 procs=576 first_ms=17.6 sample_ms=4.3 slow=0 theme=mtop
+```
+
+`first_ms` is the one-time identity pass over every PID. `sample_ms` is the
+steady-state maximum; `slow` counts samples over 40 ms.
+
+## Data sources
+
+| Metric | Source |
+|---|---|
+| CPU totals / per core | `/proc/stat` |
+| CPU model / frequency | `/proc/cpuinfo`, `scaling_cur_freq` fallback |
+| CPU temperature | `/sys/class/hwmon/*/temp*_input` + thermal-zone fallback |
+| Memory / swap | `/proc/meminfo` |
+| Load / uptime | `/proc/loadavg`, `/proc/uptime` |
+| Network | `/proc/net/dev`, `/sys/class/net/*/operstate`, one `ip` call |
+| Mounts / capacity | `/proc/self/mounts`, `statvfs(3)` |
+| Disk I/O | `/proc/diskstats` |
+| Processes | `/proc/<pid>/{stat,status,comm,cmdline}` |
+| Users | `/etc/passwd` |
+| Battery | `/sys/class/power_supply/BAT*/` |
+| NVIDIA GPU | `nvidia-smi -lms 1000` (streamed, non-blocking) |
+| AMD GPU | `/sys/class/drm/card*/device/` |
+
+## Architecture
+
+```
+/proc + /sys + statvfs + nvidia-smi stream
+                    │
+            data/ parsers and sampler
+                    │
+        Snapshot + fixed-size histories
+                    │
+        view state (selection, filter)
+                    │
+            ui/ immediate-mode frame
+                    │
+        Raylib + Raygui + Inter TTF
+```
+
+- `src/data/` parses and samples. It imports no UI module.
+- `src/ui/` draws from immutable snapshots. It reads `/proc` only through the
+  snapshot, and handles pointer input where the hit rectangles live.
+- `src/app.mt` owns the clock, input edges, overlays, and screenshot/exit.
+- `src/c/linux.mt` is the whole raw ABI surface: `statvfs`, `kill`,
+  `getpagesize`, `sysconf`, `open`, `pread`, `close`.
+
+Process identity strings are cached per PID; a steady-state sample rereads only
+`/proc/<pid>/stat` with a fixed buffer (no libuv, no heap allocation per PID).
+That is why the steady-state sample is 4–9 ms with ~600 processes.
+
+## Themes
+
+MTop reads the same theme files as btop and bpytop:
+
+```ini
+theme[main_bg]="#121212"
+theme[main_fg]="#f5f5f5"
+theme[title]="#f5f5f5"
+theme[hi_fg]="#37d2cf"
+...
+```
+
+Search order:
+
+1. `$XDG_CONFIG_HOME/mtop/themes` / `~/.config/mtop/themes`
+2. `$XDG_CONFIG_HOME/btop/themes` / `~/.config/btop/themes`
+3. `/usr/local/share/btop/themes`
+4. `/usr/share/btop/themes`
+
+The built-in **mtop** theme is always present. Theme selection is persisted in
+`~/.config/mtop/mtop.conf`; unknown keys are preserved on save. The options
+panel (`O`) changes the theme, sample interval, history window, tree, inspector,
+and pause state live.
+
+## Tests and UI tour
+
+```bash
+mtc test tests
+./scripts/check-toolchain.sh
+./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
+MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
+```
+
+Seven test files cover synthetic `/proc` fixtures, number formatting, history
+ring behaviour, sorting/filtering/tree rows, btop theme parsing, config round
+trips, and a real two-sample `/proc` integration run.
+
+The UI tour is hidden-window only. It captures main, help, options, signal,
+filter, and tree screens; then runs an 1,800-frame soak and fails if a
+steady-state sample exceeds the 40 ms budget. `MTOP_DOCS=1` refreshes the images
+under `docs/`.
+
+## Measured
+
+On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
+
+| Metric | Value |
+|---|---|
+| Steady-state sample, ~590 processes | **4.2–9.1 ms** |
+| First sample (identity pass) | 17–27 ms |
+| Hidden frame rate | 400–600 fps |
+| Release binary | 2.0 MB |
+| RSS | ~285 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
+| Tests | 7 files, 33 tests, 0 failures |
+
+## Status
+
+- [x] CPU / per-core / frequency / temperature / load
+- [x] Memory + swap
+- [x] Network graphs + totals + interface cycling
+- [x] Disks + per-mount I/O
+- [x] Process table, sort, filter, tree, inspector, signals, pause
+- [x] Battery + NVIDIA streaming + AMD sysfs
+- [x] btop theme import, options panel, config
+- [x] Hidden-window tour, screenshots, soak
+- [ ] Manual daily-driver pass on a real desktop
+- [ ] AMD GPU verification on real hardware
+- [ ] Process presets and saved layouts
+- [ ] Mouse-drag column resizing
+
+MTop is a first-party Milk Tea dogfooding project. Real language/library gaps
+found while building it are fixed upstream, released, and pinned here; the
+compiler emits all C. See [`design/feasibility.md`](design/feasibility.md) for
+the honest gaps and the effort estimate.

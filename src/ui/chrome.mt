@@ -11,6 +11,7 @@ import ui.layout as layout
 import ui.theme as theme
 import view
 
+
 public function header(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -117,6 +118,7 @@ public function header(
     )
     let _ = theme_name
 
+
 public function footer(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -164,7 +166,6 @@ public function footer(
 
     if state.paused:
         draw.keycap(palette, x, bounds.y, "PAUSED")
-        x += 60.0
 
     ## Toast takes the middle of the footer when active.
     if state.toast_active(now):
@@ -191,6 +192,7 @@ public function footer(
     right = footer_hint(palette, right, bounds.y, "O", "options")
     let _ = footer_hint(palette, right, bounds.y, "F1", "help")
 
+
 public function help_overlay(
     palette: theme.Theme,
     width: int,
@@ -200,14 +202,16 @@ public function help_overlay(
     let card_width = 780.0
     let card_height = 500.0
     let bounds = layout.rect(
-        (float<-width - card_width) / 2.0,
-        (float<-height - card_height) / 2.0,
+        (width - card_width) / 2.0,
+        (height - card_height) / 2.0,
         card_width,
         card_height,
     )
     rl.draw_rectangle_rounded(bounds, 0.03, 12, palette.panel)
     rl.draw_rectangle_rounded_lines_ex(bounds, 0.03, 12, 1.0, palette.border_bright)
-    font.draw(font.TextSize.lg, "MTop help", bounds.x + 28.0, bounds.y + 22.0, palette.accent)
+    font.draw(
+        font.TextSize.lg, "MTop help", bounds.x + 28.0, bounds.y + 22.0, palette.accent
+    )
     font.draw(
         font.TextSize.xs,
         "Esc or F1 closes",
@@ -279,6 +283,7 @@ public function help_overlay(
         palette.dim,
     )
 
+
 function footer_hint(
     palette: theme.Theme,
     right_x: float,
@@ -300,8 +305,10 @@ function footer_hint(
     )
     return start - 14.0
 
+
 function help_section(palette: theme.Theme, x: float, y: float, title: str) -> void:
     font.draw(font.TextSize.xs, title, x, y, palette.accent)
+
 
 function help_line(
     palette: theme.Theme,
@@ -312,6 +319,7 @@ function help_line(
 ) -> void:
     font.draw(font.TextSize.xs, keys, x, y, palette.text)
     font.draw(font.TextSize.xs, action, x + 168.0, y, palette.muted)
+
 
 function current_clock(sink: ref[str_buffer[32]]) -> void:
     var raw = zero[array[char, 32]]

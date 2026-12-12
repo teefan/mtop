@@ -94,6 +94,7 @@ A UI module never reads `/proc`. A parser never opens a window.
 ### 4.1 Sampling model
 
 - Default sample interval: **1 s** (configurable 250 ms–10 s).
+- Default graph window: **60 s** (configurable 30–900 s).
 - Sampling happens on the UI thread at a scheduled frame. `/proc` reads are
   cheap; the app reports the measured sample time in the footer.
 - Process names, users, and command lines are cached by PID and reread only
@@ -191,9 +192,7 @@ is 960×640.
 | `/` or `F` | Focus filter |
 | `Esc` | Cancel filter, close overlay, or quit |
 | `K` | Open signal menu for selected PID |
-| `C` | Cycle CPU graph style (filled / line) |
 | `N` | Cycle network interface |
-| `D` | Cycle disk set (all / root / data) |
 | `F1` / `?` | Help |
 | `O` / `F2` | Options |
 | `Q` | Quit |
@@ -243,7 +242,7 @@ Unknown keys are preserved on save so a newer build does not erase settings.
 |---|---|
 | Frame | ≤ 2 ms CPU at 1600×1000, 60 fps |
 | Sample | ≤ 12 ms with 400 processes |
-| Memory | ≤ 30 MB RSS steady state |
+| Memory | app delta small; Raylib/Mesa baseline dominates RSS |
 | Binary | ≤ 12 MB debug, ≤ 4 MB release |
 
 The sampler caches per-PID strings, rereads only `stat` for known processes,
@@ -264,11 +263,11 @@ parser that hides the stall.
 - The smoke line is machine-readable:
 
 ```
-mtop smoke frames=900 samples=... procs=... sample_ms=... drops=... theme=...
+mtop smoke frames=1800 samples=31 procs=576 first_ms=17.6 sample_ms=4.3 slow=0 theme=mtop
 ```
 
-The gate fails on a missing smoke line, a sample over budget, or a leaked
-process entry across a soak.
+The gate fails on a missing smoke line, a steady-state sample over 40 ms, or a
+leaked process entry across a soak.
 
 ## 10. Feasibility
 

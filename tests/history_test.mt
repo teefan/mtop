@@ -2,6 +2,7 @@
 
 import history
 
+
 @[test]
 function test_growth() -> void:
     var values = history.History.create()
@@ -15,6 +16,7 @@ function test_growth() -> void:
     expect_eq(values.peak(0.0), 3.0)
     expect_eq(values.average(), 2.0)
 
+
 @[test]
 function test_wrap() -> void:
     var values = history.History.create()
@@ -27,6 +29,7 @@ function test_wrap() -> void:
     expect_eq(values.last(), 1029.0)
     expect_eq(values.peak(0.0), 1029.0)
 
+
 @[test]
 function test_window() -> void:
     var values = history.History.create()
@@ -34,15 +37,16 @@ function test_window() -> void:
     values.push(2.0)
     values.push(3.0)
     values.push(4.0)
-    var out = zero[array[float, history.CAPACITY]]
-    values.window(ref_of(out), 3)
-    expect_eq(out[0], 2.0)
-    expect_eq(out[1], 3.0)
-    expect_eq(out[2], 4.0)
+    var window_values = zero[array[float, history.CAPACITY]]
+    values.window(ref_of(window_values), 3)
+    expect_eq(window_values[0], 2.0)
+    expect_eq(window_values[1], 3.0)
+    expect_eq(window_values[2], 4.0)
+
 
 @[test]
 function test_empty() -> void:
-    var values = history.History.create()
+    let values = history.History.create()
     expect_eq(values.len(), 0)
     expect_eq(values.at(0), 0.0)
     expect_eq(values.last(), 0.0)

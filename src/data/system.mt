@@ -16,6 +16,7 @@ public struct SystemInfo:
     core_count: int
     page_size: ulong
 
+
 extending SystemInfo:
     public static function empty() -> SystemInfo:
         return SystemInfo(
@@ -98,6 +99,7 @@ extending SystemInfo:
             Option.none:
                 pass
 
+
 ## `PRETTY_NAME="Arch Linux"` -> `Arch Linux`.
 function parse_pretty_name(text: str) -> string.String:
     var lines = parse.Lines.create(text)
@@ -114,6 +116,7 @@ function parse_pretty_name(text: str) -> string.String:
                     return string.String.from_str(body)
     return string.String.from_str("Linux")
 
+
 ## The first `model name` line from `/proc/cpuinfo`, or `unknown`.
 function read_cpu_model() -> string.String:
     match io.read_text("/proc/cpuinfo"):
@@ -126,11 +129,15 @@ function read_cpu_model() -> string.String:
                     Option.none:
                         break
                     Option.some as line:
-                        let value = line.value
-                        if value.starts_with("model name") or value.starts_with("Hardware"):
-                            match parse.find(value, ":"):
+                        let line_text = line.value
+                        if (
+                            line_text.starts_with("model name")
+                            or line_text.starts_with("Hardware")
+                        ):
+                            match parse.find(line_text, ":"):
                                 Option.some as colon:
-                                    let name = value[colon.value + 1..value.len].trim_ascii_whitespace()
+                                    let rest = line_text[colon.value + 1..line_text.len]
+                                    let name = rest.trim_ascii_whitespace()
                                     if name.len > 0:
                                         return string.String.from_str(name)
                                 Option.none:

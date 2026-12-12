@@ -3,6 +3,7 @@
 import data.sample as sample
 import std.time as time
 
+
 @[test]
 function test_real_sample() -> void:
     var snapshot = sample.Snapshot.create()

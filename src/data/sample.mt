@@ -22,6 +22,7 @@ public struct Snapshot:
     sample_ms: double
     interval_seconds: double
 
+
 extending Snapshot:
     public static function create() -> Snapshot:
         return Snapshot(
@@ -57,11 +58,13 @@ extending Snapshot:
         this.memory.refresh()
         this.network.refresh(interval)
         this.disks.refresh(interval)
+        let ignored = if this.gpu.streaming: this.gpu.stream.pid else: 0
         if update_processes:
             this.processes.refresh(
                 this.cpu.last_total_ticks,
                 this.cpu.core_count,
                 this.system.page_size,
+                ignored,
             )
         this.gpu.refresh()
         this.battery.refresh()

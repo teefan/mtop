@@ -25,6 +25,7 @@ public struct CpuTimes:
     guest: ulong
     guest_nice: ulong
 
+
 extending CpuTimes:
     ## The denominator btop uses: user..steal.  Guest time is already included
     ## in user/nice on Linux, so adding it would double-count.
@@ -42,6 +43,7 @@ extending CpuTimes:
 
     public function idle_total() -> ulong:
         return this.idle + this.iowait
+
 
 ## Parse the numeric payload after the `cpu` or `cpuN` token.
 public function parse_times(text: str) -> CpuTimes:
@@ -69,6 +71,7 @@ public function parse_times(text: str) -> CpuTimes:
         guest_nice = values[9],
     )
 
+
 ## `cpu12 ...` -> 12.  Returns -1 for the aggregate `cpu` line.
 public function core_index(token: str) -> int:
     if token.len <= 3:
@@ -93,6 +96,7 @@ public struct CpuState:
 
     temperature_paths: vec.Vec[string.String]
     sensors_ready: bool
+
 
 extending CpuState:
     public static function create() -> CpuState:
@@ -184,8 +188,8 @@ extending CpuState:
             let delta_total = current_total - this.previous_total_ticks
             let delta_idle = current_idle - this.previous_idle_ticks
             if delta_total > 0 and delta_idle <= delta_total:
-                this.total_percent = float<-(
-                    double<-(delta_total - delta_idle) * 100.0 / double<-delta_total
+                this.total_percent = (
+                    (delta_total - delta_idle) * 100.0 / delta_total
                 )
             else:
                 this.total_percent = 0.0
@@ -198,11 +202,13 @@ extending CpuState:
                 let previous_idle = this.previous_core_idle[index]
                 if core_total > previous_total:
                     let total_delta = core_total - previous_total
-                    let idle_delta = if core_idle >= previous_idle: core_idle - previous_idle else: 0
+                    var idle_delta: ulong = 0
+                    if core_idle >= previous_idle:
+                        idle_delta = core_idle - previous_idle
                     if total_delta > 0 and idle_delta <= total_delta:
-                        this.cores[index] = float<-(
-                            double<-(total_delta - idle_delta) * 100.0 / double<-total_delta
-                        )
+                        let busy = double<-(total_delta - idle_delta)
+                        let denominator = double<-total_delta
+                        this.cores[index] = float<-(busy * 100.0 / denominator)
                     else:
                         this.cores[index] = 0.0
                 else:
@@ -239,14 +245,15 @@ extending CpuState:
                             if value.starts_with("cpu MHz"):
                                 match parse.find(value, ":"):
                                     Option.some as colon:
-                                        let number = parse.parse_double(value[colon.value + 1..value.len])
+                                        let rest = value[colon.value + 1..value.len]
+                                        let number = parse.parse_double(rest)
                                         if number > 0.0:
                                             total += number
                                             count += 1
                                     Option.none:
                                         pass
                 if count > 0:
-                    return float<-(total / double<-count)
+                    return float<-(total / count)
             Option.none:
                 pass
         ## Older kernels omit cpu MHz; the nominal scaling_cur_freq is in kHz.
@@ -316,7 +323,7 @@ extending CpuState:
                         Option.some as entry:
                             let name = entry.value.as_str()
                             if name.starts_with("temp") and name.ends_with("_input"):
-                                var full = path.join(directory, name)
+                                let full = path.join(directory, name)
                                 this.temperature_paths.push(full)
                         Option.none:
                             pass
@@ -354,7 +361,7 @@ extending CpuState:
                                         pass
                                 kind_path.release()
                                 if keep:
-                                    var temp = path.join(zone.as_str(), "temp")
+                                    let temp = path.join(zone.as_str(), "temp")
                                     this.temperature_paths.push(temp)
                                 zone.release()
                         Option.none:
@@ -384,8 +391,9 @@ extending CpuState:
             return -1000.0
         ## hwmon and thermal both report millidegrees.
         if hottest > 1000.0:
-            return float<-(hottest / 1000.0)
-        return float<-hottest
+            return (hottest / 1000.0)
+        return hottest
+
 
 ## Tiny ASCII-only substring test; `std.str` has no `str.contains`.
 public function contains_text(haystack: str, needle: str) -> bool:

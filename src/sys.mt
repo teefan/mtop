@@ -31,6 +31,7 @@ public struct FileSystem:
     available: ulong
     ok: bool
 
+
 ## Query capacity for `path`.  A failed statvfs is a zeroed, `ok = false`
 ## result rather than an error value: a monitor should show the other mounts
 ## when one is stale or permission-denied.
@@ -49,6 +50,7 @@ public function filesystem_for(path: str) -> FileSystem:
         ok = true,
     )
 
+
 ## Send a POSIX signal.  Returns true when the kernel accepted it.
 public function send_signal(pid: int, signal: int) -> bool:
     if pid <= 0:
@@ -62,11 +64,13 @@ public const SIGNAL_CONT: int = 18
 public const SIGNAL_STOP: int = 19
 public const SIGNAL_KILL: int = 9
 
+
 public function page_size() -> ulong:
     let value = linux.getpagesize()
     if value <= 0:
         return 4096
     return ulong<-value
+
 
 ## `sysconf(_SC_CLK_TCK)`.  glibc's constant is 2; anything else is a kernel
 ## MTop does not target.  The fallback is the historical 100 Hz.
@@ -75,6 +79,7 @@ public function clock_ticks() -> ulong:
     if value <= 0:
         return 100
     return ulong<-value
+
 
 ## Read a small `/proc` or `/sys` file without libuv or a heap allocation.
 ## Returns the number of bytes read, or 0 on failure.  The caller-owned buffer

@@ -8,6 +8,7 @@ import std.fs as fs
 import std.string as string
 import std.vec as vec
 
+
 ## Read a whole file as owned text.  The caller releases it.
 public function read_text(path: str) -> Option[string.String]:
     match fs.read_text(path):
@@ -17,6 +18,7 @@ public function read_text(path: str) -> Option[string.String]:
             var error = failure.error
             error.release()
             return Option[string.String].none
+
 
 ## Read the first line only.  Cheaper than keeping a multi-megabyte `cpuinfo`.
 public function read_first_line(path: str) -> Option[string.String]:
@@ -36,12 +38,15 @@ public function read_first_line(path: str) -> Option[string.String]:
             page.release()
             return Option[string.String].some(value = line)
 
+
 ## True when a directory exists.  Kept separate so callers do not need fs.
 public function directory_exists(path: str) -> bool:
     return fs.is_directory(path)
 
+
 public function file_exists(path: str) -> bool:
     return fs.is_file(path)
+
 
 ## List one directory's entry names.  The caller releases every name and the
 ## vector.  `none` means the directory could not be read at all; an empty
@@ -49,12 +54,13 @@ public function file_exists(path: str) -> bool:
 public function list_names(path: str) -> Option[vec.Vec[string.String]]:
     match fs.list_entries_lossy(path):
         Result.success as payload:
-            var entries = payload.value
+            let entries = payload.value
             return Option[vec.Vec[string.String]].some(value = entries.values)
         Result.failure as failure:
             var error = failure.error
             error.release()
             return Option[vec.Vec[string.String]].none
+
 
 public function release_names(names: ref[vec.Vec[string.String]]) -> void:
     var index: ptr_uint = 0

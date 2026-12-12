@@ -26,12 +26,14 @@ const SYSTEM_FONTS: array[str, 3] = array[str, 3](
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
 
+
 struct FontSet:
     fonts: array[rl.Font, SIZE_COUNT]
     valid: array[bool, SIZE_COUNT]
     ready: bool
 
 var font_set: FontSet
+
 
 function pixel_size(size: TextSize) -> int:
     match size:
@@ -45,6 +47,7 @@ function pixel_size(size: TextSize) -> int:
             return 24
         TextSize.xl:
             return 32
+
 
 function fill_codepoints(codepoints: ref[array[int, CODEPOINT_CAPACITY]]) -> int:
     var count: int = 0
@@ -69,7 +72,9 @@ function fill_codepoints(codepoints: ref[array[int, CODEPOINT_CAPACITY]]) -> int
         read(codepoints)[count] = value
         count += 1
         value += 1
-    let extras: array[int, 10] = (0x00B0, 0x00B7, 0x2190, 0x2191, 0x2192, 0x2193, 0x25B2, 0x25BC, 0x2713, 0x00D7)
+    let extras: array[int, 10] = (
+        0x00B0, 0x00B7, 0x2190, 0x2191, 0x2192, 0x2193, 0x25B2, 0x25BC, 0x2713, 0x00D7
+    )
     var extra: ptr_uint = 0
     while extra < extras.as_span().len and count < CODEPOINT_CAPACITY:
         read(codepoints)[count] = extras[extra]
@@ -77,7 +82,13 @@ function fill_codepoints(codepoints: ref[array[int, CODEPOINT_CAPACITY]]) -> int
         extra += 1
     return count
 
-function try_load(size: TextSize, file_path: str, codepoints: ptr[int], count: int) -> bool:
+
+function try_load(
+    size: TextSize,
+    file_path: str,
+    codepoints: ptr[int],
+    count: int,
+) -> bool:
     let index = int<-size
     if font_set.valid[index]:
         return true
@@ -96,6 +107,7 @@ function try_load(size: TextSize, file_path: str, codepoints: ptr[int], count: i
             gui.Control.DEFAULT, int<-gui.DefaultProperty.TEXT_SIZE, pixels
         )
     return true
+
 
 ## Load the faces once, after `InitWindow`.  A missing TTF is not fatal; text
 ## falls back to Raylib's ASCII bitmap font.
@@ -146,8 +158,10 @@ public function ensure() -> void:
                 candidate += 1
         index += 1
 
+
 public function loaded(size: TextSize) -> bool:
     return font_set.valid[int<-size]
+
 
 public function release() -> void:
     var index: ptr_uint = 0
@@ -162,9 +176,16 @@ public function release() -> void:
         ready = false,
     )
 
+
 ## Draw.  The fallback path keeps one `?` per non-ASCII code point rather than
 ## crashing on the bitmap font's glyph table.
-public function draw(size: TextSize, value: str, x: float, y: float, value_color: rl.Color) -> void:
+public function draw(
+    size: TextSize,
+    value: str,
+    x: float,
+    y: float,
+    value_color: rl.Color,
+) -> void:
     let index = int<-size
     if font_set.valid[index]:
         rl.draw_text_ex(
@@ -178,16 +199,19 @@ public function draw(size: TextSize, value: str, x: float, y: float, value_color
         return
     rl.draw_text("?", int<-x, int<-y, pixel_size(size), value_color)
 
+
 public function measure(size: TextSize, value: str) -> float:
     let index = int<-size
     if font_set.valid[index]:
         return rl.measure_text_ex(
             font_set.fonts[index], value, float<-pixel_size(size), 1.0
         ).x
-    return float<-rl.measure_text(value, pixel_size(size))
+    return rl.measure_text(value, pixel_size(size))
+
 
 public function line_height(size: TextSize) -> float:
-    return float<-pixel_size(size) + 4.0
+    return pixel_size(size) + 4.0
+
 
 public function baseline(size: TextSize) -> float:
-    return float<-pixel_size(size)
+    return pixel_size(size)

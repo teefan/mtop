@@ -76,6 +76,7 @@ public struct ProcDetails:
     started_seconds_ago: ulong
     cpu_percent: float
 
+
 extending ProcDetails:
     public static function empty() -> ProcDetails:
         return ProcDetails(
@@ -103,6 +104,7 @@ extending ProcDetails:
         this.name.release()
         this.cmd.release()
         this.exe.release()
+
 
 ## Parse `/proc/<pid>/stat` around the last `)`.  Field numbers after the
 ## command are kernel-defined: 0 state, 1 ppid, 11 utime, 12 stime, 16 nice,
@@ -142,6 +144,8 @@ public struct ProcState:
     last_total_ticks: ulong
     last_count: int
     sample_count: ptr_uint
+    ignored_pid: int
+
 
 extending ProcState:
     public static function create() -> ProcState:
@@ -153,6 +157,7 @@ extending ProcState:
             last_total_ticks = 0,
             last_count = 0,
             sample_count = 0,
+            ignored_pid = 0,
         )
 
     public editable function release() -> void:
@@ -184,12 +189,14 @@ extending ProcState:
         total_ticks: ulong,
         core_count: int,
         page_size: ulong,
+        ignore_pid: int,
     ) -> void:
+        this.ignored_pid = ignore_pid
         if not this.users_loaded:
             this.load_users()
         var delta: double = 0.0
         if this.sample_count > 0 and total_ticks > this.previous_total_ticks:
-            delta = double<-(total_ticks - this.previous_total_ticks)
+            delta = (total_ticks - this.previous_total_ticks)
         if delta < 1.0:
             delta = 1.0
         let cores = if core_count > 0: core_count else: 1
@@ -207,7 +214,7 @@ extending ProcState:
                             let name = entry.value.as_str()
                             if name.len > 0 and is_digit(name.byte_at(0)):
                                 let pid = parse.parse_int(name)
-                                if pid > 0:
+                                if pid > 0 and pid != this.ignored_pid:
                                     this.ensure_process(pid, page_size)
                         Option.none:
                             pass
@@ -276,7 +283,7 @@ extending ProcState:
         path_buffer.assign_format(f"/proc/#{pid}/stat")
         var raw = zero[array[char, 1024]]
         let length = sys.read_file(
-            path_buffer.as_str(), ptr_of(raw[0]), ptr_uint<-raw.as_span().len
+            path_buffer.as_str(), ptr_of(raw[0]), raw.as_span().len
         )
         if length == 0:
             return
@@ -296,11 +303,11 @@ extending ProcState:
                 process.cpu_ticks = stat.cpu_ticks
                 var ticks: double = 0.0
                 if process.cpu_ticks > process.previous_cpu_ticks:
-                    ticks = double<-(process.cpu_ticks - process.previous_cpu_ticks)
+                    ticks = (process.cpu_ticks - process.previous_cpu_ticks)
                 process.cpu_percent = float<-(
-                    ticks * 100.0 * double<-cores / delta
+                    ticks * 100.0 * cores / delta
                 )
-                let maximum = float<-cores * 100.0
+                let maximum = cores * 100.0
                 if process.cpu_percent > maximum:
                     process.cpu_percent = maximum
                 process.seen = true
@@ -331,7 +338,8 @@ extending ProcState:
             var dead = false
             match this.processes.at(index):
                 Option.some as payload:
-                    dead = not payload.value.seen
+                    let process = payload.value
+                    dead = not process.seen or process.pid == this.ignored_pid
                 Option.none:
                     dead = true
             if dead:
@@ -420,10 +428,16 @@ extending ProcState:
 var active_sort: ProcSort = ProcSort.cpu
 var active_reverse: bool = true
 
-public function sort_processes(processes: ref[vec.Vec[Process]], key: ProcSort, reverse: bool) -> void:
+
+public function sort_processes(
+    processes: ref[vec.Vec[Process]],
+    key: ProcSort,
+    reverse: bool,
+) -> void:
     active_sort = key
     active_reverse = reverse
     processes.sort_by(compare_process)
+
 
 function compare_process(left: ptr[Process], right: ptr[Process]) -> int:
     let a = unsafe: read(left)
@@ -450,12 +464,14 @@ function compare_process(left: ptr[Process], right: ptr[Process]) -> int:
         return -result
     return result
 
+
 function compare_int(left: int, right: int) -> int:
     if left < right:
         return -1
     if left > right:
         return 1
     return 0
+
 
 function compare_ulong(left: ulong, right: ulong) -> int:
     if left < right:
@@ -464,12 +480,14 @@ function compare_ulong(left: ulong, right: ulong) -> int:
         return 1
     return 0
 
+
 function compare_float(left: float, right: float) -> int:
     if left < right:
         return -1
     if left > right:
         return 1
     return 0
+
 
 ## Case-insensitive byte compare; enough for command and user names.
 function compare_text(left: str, right: str) -> int:
@@ -488,13 +506,16 @@ function compare_text(left: str, right: str) -> int:
         return 1
     return 0
 
+
 function lower_byte(value: ubyte) -> ubyte:
     if value >= 65 and value <= 90:
         return value + 32
     return value
 
+
 function is_digit(value: ubyte) -> bool:
     return value >= 48 and value <= 57
+
 
 ## `true` when `needle` occurs in `haystack`, ignoring ASCII case.
 public function contains_text(haystack: str, needle: str) -> bool:
@@ -518,6 +539,7 @@ public function contains_text(haystack: str, needle: str) -> bool:
         index += 1
     return false
 
+
 public function matches_filter(process: Process, filter: str) -> bool:
     if filter.len == 0:
         return true
@@ -530,6 +552,7 @@ public function matches_filter(process: Process, filter: str) -> bool:
     var pid_buffer: str_buffer[16]
     pid_buffer.assign_format(f"#{process.pid}")
     return contains_text(pid_buffer.as_str(), filter)
+
 
 ## Flat or tree rows into `processes`.  With a filter, parents are not
 ## synthesized: the user asked for matches, not a forest.
@@ -586,6 +609,7 @@ public function build_rows(
         root_index += 1
     return rows
 
+
 function parent_missing(processes: ref[vec.Vec[Process]], ppid: int) -> bool:
     var index: ptr_uint = 0
     while index < processes.len():
@@ -597,6 +621,7 @@ function parent_missing(processes: ref[vec.Vec[Process]], ppid: int) -> bool:
                 pass
         index += 1
     return true
+
 
 function append_tree(
     processes: ref[vec.Vec[Process]],
@@ -644,6 +669,7 @@ function append_tree(
                 pass
         child_index += 1
 
+
 function any_child(processes: ref[vec.Vec[Process]], pid: int) -> bool:
     var index: ptr_uint = 0
     while index < processes.len():
@@ -655,6 +681,7 @@ function any_child(processes: ref[vec.Vec[Process]], pid: int) -> bool:
                 pass
         index += 1
     return false
+
 
 function contains_int(values: ref[vec.Vec[int]], value: int) -> bool:
     var index: ptr_uint = 0
@@ -668,13 +695,13 @@ function contains_int(values: ref[vec.Vec[int]], value: int) -> bool:
         index += 1
     return false
 
+
 ## Read the inspector's extra files for one process.  The returned Strings are
 ## owned; call `release` after drawing.
 public function read_details(
     process: Process,
     uptime_seconds: ulong,
     clock_ticks: ulong,
-    page_size: ulong,
 ) -> ProcDetails:
     var details = ProcDetails.empty()
     details.valid = true
@@ -744,6 +771,7 @@ public function read_details(
 
     return details
 
+
 function load_identity(
     process: ref[Process],
     users: ref[vec.Vec[UserEntry]],
@@ -754,7 +782,7 @@ function load_identity(
     path_buffer.assign_format(f"/proc/#{process.pid}/comm")
     var name_raw = zero[array[char, 256]]
     let name_len = sys.read_file(
-        path_buffer.as_str(), ptr_of(name_raw[0]), ptr_uint<-name_raw.as_span().len
+        path_buffer.as_str(), ptr_of(name_raw[0]), name_raw.as_span().len
     )
     if name_len > 0:
         let name_text = unsafe: str(data = ptr_of(name_raw[0]), len = name_len)
@@ -765,7 +793,7 @@ function load_identity(
     path_buffer.assign_format(f"/proc/#{process.pid}/cmdline")
     var cmd_raw = zero[array[char, 4096]]
     let cmd_len = sys.read_file(
-        path_buffer.as_str(), ptr_of(cmd_raw[0]), ptr_uint<-cmd_raw.as_span().len
+        path_buffer.as_str(), ptr_of(cmd_raw[0]), cmd_raw.as_span().len
     )
     if cmd_len > 0:
         let cmd_text = unsafe: str(data = ptr_of(cmd_raw[0]), len = cmd_len)
@@ -778,7 +806,7 @@ function load_identity(
     let status_len = sys.read_file(
         path_buffer.as_str(),
         ptr_of(status_raw[0]),
-        ptr_uint<-status_raw.as_span().len,
+        status_raw.as_span().len,
     )
     if status_len > 0:
         let status_text = unsafe: str(data = ptr_of(status_raw[0]), len = status_len)
@@ -796,7 +824,7 @@ function load_identity(
     path_buffer.assign_format(f"/proc/#{process.pid}/stat")
     var stat_raw = zero[array[char, 1024]]
     let stat_len = sys.read_file(
-        path_buffer.as_str(), ptr_of(stat_raw[0]), ptr_uint<-stat_raw.as_span().len
+        path_buffer.as_str(), ptr_of(stat_raw[0]), stat_raw.as_span().len
     )
     if stat_len == 0:
         return false
@@ -816,6 +844,7 @@ function load_identity(
             process.previous_cpu_ticks = stat.cpu_ticks
             process.seen = true
     return true
+
 
 function sanitize_cmdline(page: str, fallback: str) -> string.String:
     var result = string.String.with_capacity(page.len)
@@ -839,6 +868,7 @@ function sanitize_cmdline(page: str, fallback: str) -> string.String:
         result.assign(fallback)
     return result
 
+
 function user_for(users: ref[vec.Vec[UserEntry]], uid: int) -> string.String:
     var index: ptr_uint = 0
     while index < users.len():
@@ -850,6 +880,7 @@ function user_for(users: ref[vec.Vec[UserEntry]], uid: int) -> string.String:
                 pass
         index += 1
     return string.String.from_str(f"#{uid}")
+
 
 function release_process(process: ref[Process]) -> void:
     process.name.release()

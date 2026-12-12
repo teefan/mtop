@@ -9,6 +9,7 @@ import ui.theme as theme
 
 public const CARD_RADIUS: float = 0.02
 
+
 ## Panel with a rounded frame and a title row.  Returns the usable content box.
 public function card(
     palette: theme.Theme,
@@ -16,7 +17,9 @@ public function card(
     title: str,
     accent: rl.Color,
 ) -> rl.Rectangle:
-    let shadow = layout.rect(bounds.x + 1.0, bounds.y + 2.0, bounds.width, bounds.height)
+    let shadow = layout.rect(
+        bounds.x + 1.0, bounds.y + 2.0, bounds.width, bounds.height
+    )
     rl.draw_rectangle_rounded(shadow, CARD_RADIUS, 10, theme.color(5, 7, 6, 120))
     rl.draw_rectangle_rounded(bounds, CARD_RADIUS, 10, palette.panel)
     rl.draw_rectangle_rounded_lines_ex(bounds, CARD_RADIUS, 10, 1.0, palette.border)
@@ -38,6 +41,7 @@ public function card(
         bounds.height - 58.0,
     )
 
+
 ## Right-aligned text inside `max_width`.
 public function text_right(
     size: font.TextSize,
@@ -51,6 +55,7 @@ public function text_right(
     let width = font.measure(size, printable)
     font.draw(size, printable, right_x - width, y, value_color)
 
+
 public function text_center(
     size: font.TextSize,
     value: str,
@@ -62,6 +67,7 @@ public function text_center(
     let printable = fit_text(size, value, max_width)
     let width = font.measure(size, printable)
     font.draw(size, printable, center_x - width / 2.0, y, value_color)
+
 
 ## Draw `value`, clipped to `max_width`, with an ellipsis when it was cut.
 public function text_fitted(
@@ -77,6 +83,7 @@ public function text_fitted(
     if printable.len < value.len:
         let width = font.measure(size, printable)
         font.draw(size, "…", x + width + 1.0, y, value_color)
+
 
 ## Longest UTF-8 prefix of `value` that fits in `max_width`.
 public function fit_text(size: font.TextSize, value: str, max_width: float) -> str:
@@ -101,6 +108,7 @@ public function fit_text(size: font.TextSize, value: str, max_width: float) -> s
             high = mid - 1
     return value[0..low]
 
+
 ## Rounded progress meter.  `fraction` is clamped to 0..1.
 public function meter(
     palette: theme.Theme,
@@ -122,6 +130,7 @@ public function meter(
     let filled = layout.rect(bounds.x, bounds.y, fill_width, bounds.height)
     rl.draw_rectangle_rounded(filled, 0.5, 8, fill)
 
+
 ## A vertical gradient area graph aligned to the right edge.
 ##
 ## `columns` is the pixel width.  Missing history leaves the left side empty,
@@ -139,21 +148,60 @@ public function area_graph(
     if bounds.width < 2.0 or bounds.height < 2.0:
         return
     let width = int<-bounds.width
-    let height = int<-bounds.height
     draw_grid(palette, bounds)
 
     let available = samples.len()
+    var window = columns
+    if limit > 0:
+        window = limit
     var count = available
-    if count > ptr_uint<-columns:
-        count = ptr_uint<-columns
-    if limit > 0 and count > ptr_uint<-limit:
-        count = ptr_uint<-limit
+    if count > ptr_uint<-window:
+        count = ptr_uint<-window
     let first = available - count
     if count == 0 or maximum <= 0.0:
         return
 
-    let start_column = width - int<-count
-    ## Fill under the line, one column at a time.
+    ## Scale samples across the full graph width.  A 60-sample window fills a
+    ## 930 px card after 60 s instead of occupying only 60 px.
+    var step = 1.0
+    if limit > 0:
+        step = bounds.width / window
+    let start_x = bounds.x + bounds.width - step * count
+
+    ## Fill under the line at pixel resolution.  Interpolating between samples
+    ## avoids the vertical banding of one flat rectangle per sample.
+    var pixel_x = start_x
+    while pixel_x < bounds.x + bounds.width:
+        var t = (pixel_x - start_x) / step
+        if t < 0.0:
+            t = 0.0
+        var i = int<-t
+        if i < 0:
+            i = 0
+        if i >= int<-count:
+            i = int<-count - 1
+        let fraction = t - i
+        let v0 = samples.at(first + ptr_uint<-i)
+        var v1 = v0
+        if i + 1 < int<-count:
+            v1 = samples.at(first + ptr_uint<-(i + 1))
+        let value = v0 + (v1 - v0) * fraction
+        var ratio = value / maximum
+        if ratio < 0.0:
+            ratio = 0.0
+        if ratio > 1.0:
+            ratio = 1.0
+        let top = bounds.y + bounds.height - bounds.height * ratio
+        let color = theme.mix(low, high, ratio)
+        rl.draw_rectangle_rec(
+            layout.rect(pixel_x, top, 1.0, bounds.y + bounds.height - top),
+            theme.dimmed(color, 210),
+        )
+        pixel_x += 1.0
+
+    ## A 1.5 px leading line makes the newest sample readable at a glance.
+    var previous = rl.Vector2(x = bounds.x, y = bounds.y + bounds.height)
+    var has_previous = false
     var column: int = 0
     while column < int<-count:
         let index = first + ptr_uint<-column
@@ -163,29 +211,8 @@ public function area_graph(
             ratio = 0.0
         if ratio > 1.0:
             ratio = 1.0
-        let top = bounds.y + bounds.height - bounds.height * ratio
-        let x = bounds.x + float<-start_column + float<-column
-        let color = theme.mix(low, high, ratio)
-        rl.draw_rectangle_rec(
-            layout.rect(x, top, 1.0, bounds.y + bounds.height - top),
-            theme.dimmed(color, 175),
-        )
-        column += 1
-
-    ## A 1.5 px leading line makes the newest sample readable at a glance.
-    var previous = rl.Vector2(x = bounds.x, y = bounds.y + bounds.height)
-    var has_previous = false
-    column = 0
-    while column < int<-count:
-        let index = first + ptr_uint<-column
-        let value = samples.at(index)
-        var ratio = value / maximum
-        if ratio < 0.0:
-            ratio = 0.0
-        if ratio > 1.0:
-            ratio = 1.0
         let point = rl.Vector2(
-            x = bounds.x + float<-start_column + float<-column,
+            x = start_x + step * (column + 0.5),
             y = bounds.y + bounds.height - bounds.height * ratio,
         )
         if has_previous:
@@ -197,15 +224,16 @@ public function area_graph(
     ## Bottom baseline.
     rl.draw_line_ex(
         rl.Vector2(x = bounds.x, y = bounds.y + bounds.height),
-        rl.Vector2(x = bounds.x + float<-width, y = bounds.y + bounds.height),
+        rl.Vector2(x = bounds.x + width, y = bounds.y + bounds.height),
         1.0,
         palette.border,
     )
 
+
 function draw_grid(palette: theme.Theme, bounds: rl.Rectangle) -> void:
     var step: int = 1
     while step < 4:
-        let y = bounds.y + bounds.height * float<-step / 4.0
+        let y = bounds.y + bounds.height * step / 4.0
         rl.draw_line_ex(
             rl.Vector2(x = bounds.x, y = y),
             rl.Vector2(x = bounds.x + bounds.width, y = y),
@@ -213,6 +241,7 @@ function draw_grid(palette: theme.Theme, bounds: rl.Rectangle) -> void:
             theme.dimmed(palette.border, 90),
         )
         step += 1
+
 
 ## A compact sparkline that fills the given box, no axes or baseline.
 public function sparkline(
@@ -240,7 +269,7 @@ public function sparkline(
         if ratio < 0.0:
             ratio = 0.0
         let point = rl.Vector2(
-            x = bounds.x + float<-start_column + float<-column,
+            x = bounds.x + start_column + column,
             y = bounds.y + bounds.height - bounds.height * ratio,
         )
         if has_previous:
@@ -248,6 +277,7 @@ public function sparkline(
         previous = point
         has_previous = true
         column += 1
+
 
 ## A pill with a colored dot and one line of text.
 public function pill(
@@ -273,6 +303,7 @@ public function pill(
         width - 30.0 - label_width,
         palette.text,
     )
+
 
 public function keycap(palette: theme.Theme, x: float, y: float, label: str) -> float:
     let width = font.measure(font.TextSize.xs, label) + 10.0

@@ -6,14 +6,16 @@ import std.fs as fs
 import std.path as path
 import std.string as string
 
+
 @[test]
 function test_defaults() -> void:
     var settings = config.Config.defaults()
     defer: settings.release()
     expect_eq(settings.theme.as_str(), "mtop")
     expect_eq(settings.interval_ms, 1000)
-    expect_eq(settings.graph_seconds, 120)
+    expect_eq(settings.graph_seconds, 60)
     expect(settings.proc_reverse)
+
 
 @[test]
 function test_parse() -> void:
@@ -28,7 +30,7 @@ function test_parse() -> void:
         + "proc_sort=memory\n"
         + "proc_reverse=false\n"
         + "show_details=false\n"
-        + "future_key=kept\n"
+        + "future_key=kept\n",
     )
     expect_eq(settings.theme.as_str(), "nord")
     expect_eq(settings.interval_ms, 500)
@@ -38,6 +40,7 @@ function test_parse() -> void:
     expect(not settings.proc_reverse)
     expect(not settings.show_details)
 
+
 @[test]
 function test_clamps() -> void:
     expect_eq(config.clamp_interval(1), 250)
@@ -46,6 +49,7 @@ function test_clamps() -> void:
     expect_eq(config.clamp_graph(1), 30)
     expect_eq(config.clamp_graph(120), 120)
     expect_eq(config.clamp_graph(5000), 900)
+
 
 @[test]
 function test_round_trip_keeps_unknown() -> void:

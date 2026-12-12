@@ -7,9 +7,10 @@ import data.parse as parse
 import data.proc as procs
 import std.string as string
 
+
 @[test]
 function test_words_and_lines() -> void:
-    var text = "cpu  10 20 30\ncpu0 1 2 3 4\n"
+    let text = "cpu  10 20 30\ncpu0 1 2 3 4\n"
     var lines = parse.Lines.create(text)
     match lines.next():
         Option.some as line:
@@ -30,6 +31,7 @@ function test_words_and_lines() -> void:
     expect_eq(words.next().unwrap_or(""), "four")
     expect(words.next().is_none())
 
+
 @[test]
 function test_numbers() -> void:
     expect_eq(parse.parse_ulong("12345"), 12345)
@@ -40,6 +42,7 @@ function test_numbers() -> void:
     expect_eq(parse.parse_double("-1.25e3"), -1250.0)
     expect_eq(parse.parse_double("2E-2"), 0.02)
     expect_eq(parse.key_value("MemTotal:       16384 kB", "MemTotal:"), 16384)
+
 
 @[test]
 function test_find_and_rfind() -> void:
@@ -52,11 +55,13 @@ function test_find_and_rfind() -> void:
         Option[ptr_uint].some(value = 19),
     )
 
+
 @[test]
 function test_unescape_mount() -> void:
     var value = parse.unescape_mount("/run/media/me/My\\040Disk")
     defer: value.release()
     expect_eq(value.as_str(), "/run/media/me/My Disk")
+
 
 @[test]
 function test_cpu_times() -> void:
@@ -74,10 +79,14 @@ function test_cpu_times() -> void:
     expect_eq(cpu.core_index("cpu12"), 12)
     expect_eq(cpu.core_index("cpu"), -1)
 
+
 @[test]
 function test_proc_stat_with_spaces() -> void:
     ## comm may contain both spaces and a closing parenthesis.
-    let fixture = "123 (web (renderer) worker) S 1 123 123 0 -1 4194560 100 0 0 0 11 22 0 0 20 0 7 0 999 100000 50 18446744073709551615"
+    let fixture = (
+        "123 (web (renderer) worker) S 1 123 123 0 -1 4194560 100 0 0 0"
+        + " 11 22 0 0 20 0 7 0 999 100000 50 18446744073709551615"
+    )
     match procs.parse_proc_stat(fixture):
         Option.some as parsed:
             let stat = parsed.value
@@ -91,6 +100,7 @@ function test_proc_stat_with_spaces() -> void:
         Option.none:
             expect(false)
     expect(procs.parse_proc_stat("not a stat line").is_none())
+
 
 @[test]
 function test_parent_device() -> void:
@@ -106,6 +116,7 @@ function test_parent_device() -> void:
     defer: whole.release()
     expect_eq(whole.as_str(), "nvme0n1")
 
+
 @[test]
 function test_mount_filter() -> void:
     expect(disk.wanted_mount("/dev/nvme0n1p2", "/", "ext4"))
@@ -114,6 +125,7 @@ function test_mount_filter() -> void:
     expect(not disk.wanted_mount("tmpfs", "/run", "tmpfs"))
     expect(not disk.wanted_mount("/dev/loop0", "/snap/core", "squashfs"))
     expect(not disk.wanted_mount("sysfs", "/sys", "sysfs"))
+
 
 @[test]
 function test_contains_text() -> void:

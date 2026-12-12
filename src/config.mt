@@ -11,7 +11,7 @@ import std.string as string
 import std.vec as vec
 
 public const DEFAULT_INTERVAL_MS: int = 1000
-public const DEFAULT_GRAPH_SECONDS: int = 120
+public const DEFAULT_GRAPH_SECONDS: int = 60
 
 public struct Entry:
     ## A raw line.  `key` is empty for comments and blank lines.
@@ -28,6 +28,7 @@ public struct Config:
     proc_paused: bool
     show_details: bool
     entries: vec.Vec[Entry]
+
 
 extending Config:
     public static function defaults() -> Config:
@@ -91,7 +92,8 @@ extending Config:
                             ))
                         Option.some as equals:
                             let key = line[0..equals.value].trim_ascii_whitespace()
-                            let value = line[equals.value + 1..line.len].trim_ascii_whitespace()
+                            let rest = line[equals.value + 1..line.len]
+                            let value = rest.trim_ascii_whitespace()
                             this.apply(key, value)
                             this.entries.push(Entry(
                                 key = string.String.from_str(key),
@@ -186,6 +188,7 @@ extending Config:
             value = string.String.from_str(value),
         ))
 
+
 ## `$XDG_CONFIG_HOME/mtop/mtop.conf`, then `$HOME/.config/mtop/mtop.conf`.
 public function default_path() -> string.String:
     var base = string.String.create()
@@ -214,12 +217,14 @@ public function default_path() -> string.String:
     directory.release()
     return file
 
+
 public function clamp_interval(value: int) -> int:
     if value < 250:
         return 250
     if value > 10000:
         return 10000
     return value
+
 
 public function clamp_graph(value: int) -> int:
     if value < 30:
@@ -228,6 +233,7 @@ public function clamp_graph(value: int) -> int:
         return 900
     return value
 
+
 function parse_bool(value: str, fallback: bool) -> bool:
     if value.equal("true") or value.equal("1") or value.equal("yes"):
         return true
@@ -235,10 +241,12 @@ function parse_bool(value: str, fallback: bool) -> bool:
         return false
     return fallback
 
+
 function bool_text(value: bool) -> str:
     if value:
         return "true"
     return "false"
+
 
 function valid_sort(value: str) -> str:
     var ok = false

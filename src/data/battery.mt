@@ -15,6 +15,7 @@ public struct BatteryState:
     detected: bool
     base_path: string.String
 
+
 extending BatteryState:
     public static function create() -> BatteryState:
         return BatteryState(
@@ -67,7 +68,7 @@ extending BatteryState:
             power = 0.0
         this.power_w = power
         if power > 0.5 and this.energy_now > 0:
-            let hours = double<-this.energy_now / 1000000.0 / double<-power
+            let hours = this.energy_now / 1000000.0 / double<-power
             this.seconds_left = ulong<-(hours * 3600.0)
         else:
             this.seconds_left = 0
@@ -95,8 +96,10 @@ extending BatteryState:
                             pass
                     index += 1
 
+
 function base_path_of(state: ref[BatteryState]) -> str:
     return state.base_path.as_str()
+
 
 function read_energy(base_path: str, leaf: str) -> ulong:
     var path_buffer: str_buffer[128]
@@ -110,6 +113,7 @@ function read_energy(base_path: str, leaf: str) -> ulong:
             return parse.parse_ulong(text.as_str())
         Option.none:
             return 0
+
 
 function read_power(base_path: str) -> float:
     var path_buffer: str_buffer[128]

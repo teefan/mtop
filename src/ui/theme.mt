@@ -50,6 +50,7 @@ public struct ThemeLibrary:
     paths: vec.Vec[string.String]
     loaded: bool
 
+
 extending ThemeLibrary:
     public static function create() -> ThemeLibrary:
         return ThemeLibrary(
@@ -198,6 +199,7 @@ extending ThemeLibrary:
                 pass
         return string.String.from_str("mtop")
 
+
 ## The signature palette: deep green-black, matcha, roasted amber, rose.
 public function default_theme() -> Theme:
     return Theme(
@@ -236,6 +238,7 @@ public function default_theme() -> Theme:
         bad = color(229, 138, 154, 255),
     )
 
+
 public function color(r: int, g: int, b: int, a: int) -> rl.Color:
     return rl.Color(
         r = ubyte<-r,
@@ -243,6 +246,7 @@ public function color(r: int, g: int, b: int, a: int) -> rl.Color:
         b = ubyte<-b,
         a = ubyte<-a,
     )
+
 
 ## 0..1 linear blend.
 public function mix(left: rl.Color, right: rl.Color, t: float) -> rl.Color:
@@ -252,11 +256,12 @@ public function mix(left: rl.Color, right: rl.Color, t: float) -> rl.Color:
     if amount > 1.0:
         amount = 1.0
     return rl.Color(
-        r = ubyte<-(int<-left.r + int<-(float<-(int<-right.r - int<-left.r) * amount)),
-        g = ubyte<-(int<-left.g + int<-(float<-(int<-right.g - int<-left.g) * amount)),
-        b = ubyte<-(int<-left.b + int<-(float<-(int<-right.b - int<-left.b) * amount)),
-        a = ubyte<-(int<-left.a + int<-(float<-(int<-right.a - int<-left.a) * amount)),
+        r = ubyte<-(int<-left.r + int<-((int<-right.r - int<-left.r) * amount)),
+        g = ubyte<-(int<-left.g + int<-((int<-right.g - int<-left.g) * amount)),
+        b = ubyte<-(int<-left.b + int<-((int<-right.b - int<-left.b) * amount)),
+        a = ubyte<-(int<-left.a + int<-((int<-right.a - int<-left.a) * amount)),
     )
+
 
 ## Green below 60 %, amber to 85 %, rose above.
 public function heat(theme: Theme, percent: float) -> rl.Color:
@@ -266,8 +271,10 @@ public function heat(theme: Theme, percent: float) -> rl.Color:
         return mix(theme.cpu_mid, theme.cpu_hi, (percent - 60.0) / 25.0)
     return theme.cpu_hi
 
+
 public function dimmed(value: rl.Color, alpha: ubyte) -> rl.Color:
     return rl.Color(r = value.r, g = value.g, b = value.b, a = alpha)
+
 
 public function load_theme_file(theme: ref[Theme], file_path: str) -> void:
     match io.read_text(file_path):
@@ -283,6 +290,7 @@ public function load_theme_file(theme: ref[Theme], file_path: str) -> void:
                         break
                     Option.some as line:
                         apply_line(theme, line.value)
+
 
 function apply_line(theme: ref[Theme], line: str) -> void:
     let trimmed = line.trim_ascii_whitespace()
@@ -303,6 +311,7 @@ function apply_line(theme: ref[Theme], line: str) -> void:
             apply_color(theme, key, parsed.value)
         Option.none:
             pass
+
 
 public function parse_color(text: str) -> Option[rl.Color]:
     let value = text.trim_ascii_whitespace()
@@ -340,6 +349,7 @@ public function parse_color(text: str) -> Option[rl.Color]:
         clamp_channel(channels[2]),
         clamp_channel(alpha),
     ))
+
 
 function parse_hex(value: str) -> Option[rl.Color]:
     let digits = value[1..value.len]
@@ -384,6 +394,7 @@ function parse_hex(value: str) -> Option[rl.Color]:
         alpha,
     ))
 
+
 function hex_digit(value: ubyte) -> Option[int]:
     if value >= 48 and value <= 57:
         return Option[int].some(value = int<-(value - 48))
@@ -393,12 +404,14 @@ function hex_digit(value: ubyte) -> Option[int]:
         return Option[int].some(value = int<-(value - 87))
     return Option[int].none
 
+
 function clamp_channel(value: int) -> int:
     if value < 0:
         return 0
     if value > 255:
         return 255
     return value
+
 
 function apply_color(theme: ref[Theme], key: str, value: rl.Color) -> void:
     if key.equal("main_bg"):
@@ -457,6 +470,7 @@ function apply_color(theme: ref[Theme], key: str, value: rl.Color) -> void:
     else if key.equal("process_end"):
         theme.process_hi = value
 
+
 function theme_directory(kind: str) -> string.String:
     var base = string.String.create()
     var found = false
@@ -480,6 +494,7 @@ function theme_directory(kind: str) -> string.String:
             Option.none:
                 pass
     return base
+
 
 function release_names(values: ref[vec.Vec[string.String]]) -> void:
     var index: ptr_uint = 0

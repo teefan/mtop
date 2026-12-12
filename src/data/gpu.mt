@@ -8,7 +8,6 @@
 import data.io as io
 import data.parse as parse
 import history
-import std.path as path
 import std.process as process
 import std.string as string
 
@@ -31,6 +30,10 @@ public struct GpuState:
     countdown: int
     utilization_history: history.History
     sample_count: ptr_uint
+    streaming: bool
+    stream: process.ChildProcess
+    stream_buffer: string.String
+
 
 extending GpuState:
     public static function create() -> GpuState:
@@ -48,9 +51,18 @@ extending GpuState:
             countdown = 0,
             utilization_history = history.History.create(),
             sample_count = 0,
+            streaming = false,
+            stream = zero[process.ChildProcess],
+            stream_buffer = string.String.create(),
         )
 
     public editable function release() -> void:
+        if this.streaming:
+            var child = this.stream
+            let _ = child.kill(9)
+            let _ = child.wait()
+            this.streaming = false
+        this.stream_buffer.release()
         this.name.release()
         this.card.release()
 
@@ -61,8 +73,10 @@ extending GpuState:
             return
         if this.vendor == GpuVendor.amd:
             this.read_amd()
+        else if this.streaming:
+            this.consume_stream()
         else if this.countdown <= 0:
-            this.read_nvidia()
+            let _ = query_nvidia_once(ref_of(this))
             this.countdown = 10
         this.countdown -= 1
         this.utilization_history.push(this.utilization)
@@ -72,6 +86,9 @@ extending GpuState:
         this.detected = true
         ## NVIDIA first: a hybrid laptop can also expose a tiny AMD iGPU, and
         ## the discrete card is the one the user wants on the card.
+        if start_nvidia_stream(ref_of(this)):
+            this.vendor = GpuVendor.nvidia
+            return
         if query_nvidia_once(ref_of(this)) and this.valid:
             this.vendor = GpuVendor.nvidia
             return
@@ -84,8 +101,49 @@ extending GpuState:
         if this.card.len() > 0:
             read_amd_from(ref_of(this), this.card.as_str())
 
-    editable function read_nvidia() -> void:
-        let _ = query_nvidia_once(ref_of(this))
+    editable function consume_stream() -> void:
+        match this.stream.read_stdout(0):
+            Result.failure as failure:
+                var error = failure.error
+                error.release()
+                this.streaming = false
+            Result.success as payload:
+                var result = payload.value
+                if result.closed:
+                    this.streaming = false
+                if result.data.len() > 0:
+                    this.stream_buffer.append(result.data.as_str())
+                    this.consume_stream_lines()
+                result.data.release()
+
+    editable function consume_stream_lines() -> void:
+        let text = this.stream_buffer.as_str()
+        if text.len > 8192:
+            this.stream_buffer.clear()
+            return
+        var last_newline: ptr_uint = 0
+        var found = false
+        var index: ptr_uint = 0
+        while index < text.len:
+            if text.byte_at(index) == 10:
+                last_newline = index
+                found = true
+            index += 1
+        if not found:
+            return
+        var lines = parse.Lines.create(text[0..last_newline])
+        while true:
+            match lines.next():
+                Option.none:
+                    break
+                Option.some as line:
+                    let _ = parse_nvidia_line(ref_of(this), line.value)
+        let tail = text[last_newline + 1..text.len]
+        var next = string.String.create()  # lint: ignore
+        next.append(tail)
+        this.stream_buffer.release()
+        this.stream_buffer = next
+
 
 function detect_amd(state: ref[GpuState]) -> bool:
     match io.list_names("/sys/class/drm"):
@@ -113,6 +171,7 @@ function detect_amd(state: ref[GpuState]) -> bool:
                         pass
                 index += 1
     return false
+
 
 function read_amd_from(state: ref[GpuState], card: str) -> void:
     var base = string.String.create()
@@ -158,6 +217,7 @@ function read_amd_from(state: ref[GpuState], card: str) -> void:
     state.temp_c = read_hwmon_temperature(base.as_str())
     state.valid = true
 
+
 function read_hwmon_temperature(device_base: str) -> float:
     var hwmon_base = string.String.create()
     defer: hwmon_base.release()
@@ -194,10 +254,33 @@ function read_hwmon_temperature(device_base: str) -> float:
                 index += 1
     return -1000.0
 
-## One `nvidia-smi` query.  The command line asks for exactly the six fields
-## MTop shows, one line per GPU; the first GPU is used.
+
+## Start `nvidia-smi -lms 1000` once and read its lines without blocking the
+## frame.  A one-second CSV stream costs one process and no per-sample syscall.
+function start_nvidia_stream(state: ref[GpuState]) -> bool:
+    let argv: array[str, 7] = (
+        "nvidia-smi",
+        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+        "--format=csv,noheader,nounits",
+        "-i",
+        "0",
+        "-lms",
+        "1000",
+    )
+    match process.spawn(argv.as_span()):
+        Result.failure as failure:
+            var error = failure.error
+            error.release()
+            return false
+        Result.success as payload:
+            state.stream = payload.value
+            state.streaming = true
+            return true
+
+
+## One `nvidia-smi` query, used only when the streaming child cannot start.
 function query_nvidia_once(state: ref[GpuState]) -> bool:
-    var argv: array[str, 5] = (
+    let argv: array[str, 5] = (
         "nvidia-smi",
         "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
         "--format=csv,noheader,nounits",
@@ -222,6 +305,7 @@ function query_nvidia_once(state: ref[GpuState]) -> bool:
                     return false
                 Option.some as line:
                     return parse_nvidia_line(state, line.value)
+
 
 function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
     var fields = zero[array[str, 6]]

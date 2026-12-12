@@ -9,6 +9,7 @@ public struct Lines:
     text: str
     offset: ptr_uint
 
+
 extending Lines:
     public static function create(text: str) -> Lines:
         return Lines(text = text, offset = 0)
@@ -31,6 +32,7 @@ extending Lines:
 public struct Words:
     text: str
     offset: ptr_uint
+
 
 extending Words:
     public static function create(text: str) -> Words:
@@ -56,6 +58,7 @@ extending Words:
         this.offset = stop
         return Option[str].some(value = this.text[start..stop])
 
+
 ## Find `needle` in `text`, returning its byte offset.
 public function find(text: str, needle: str) -> Option[ptr_uint]:
     if needle.len == 0 or needle.len > text.len:
@@ -67,6 +70,7 @@ public function find(text: str, needle: str) -> Option[ptr_uint]:
         index += 1
     return Option[ptr_uint].none
 
+
 ## True when `text` starts with `prefix` and the remainder starts with one of
 ## the separators a `/proc` key uses (`:`, space, tab).
 public function is_key(text: str, prefix: str) -> bool:
@@ -76,6 +80,7 @@ public function is_key(text: str, prefix: str) -> bool:
         return true
     let value_byte = text.byte_at(prefix.len)
     return value_byte == ':' or value_byte == 32 or value_byte == 9
+
 
 ## First decimal integer after `offset`, ignoring leading non-digits.  Returns
 ## 0 when there is no digit; callers that need to distinguish absence test
@@ -96,6 +101,7 @@ public function number_after(text: str, offset: ptr_uint) -> ulong:
         index += 1
     return result
 
+
 public function has_digit(text: str) -> bool:
     var index: ptr_uint = 0
     while index < text.len:
@@ -105,8 +111,10 @@ public function has_digit(text: str) -> bool:
         index += 1
     return false
 
+
 public function parse_ulong(text: str) -> ulong:
     return number_after(text, 0)
+
 
 ## Signed decimal parse with an optional leading `-` or `+`.
 public function parse_int(text: str) -> int:
@@ -136,6 +144,7 @@ public function parse_int(text: str) -> int:
         result = -result
     return int<-result
 
+
 ## Decimal float parse: sign, digits, optional fraction, optional exponent.
 ## This is intentionally smaller than `strtod`; every value MTop parses is a
 ## simple kernel/`nvidia-smi` number, never a locale-formatted one.
@@ -160,7 +169,7 @@ public function parse_double(text: str) -> double:
         let value_byte = text.byte_at(index)
         if value_byte < 48 or value_byte > 57:
             break
-        value = value * 10.0 + double<-(value_byte - 48)
+        value = value * 10.0 + (value_byte - 48)
         index += 1
     if index < text.len and text.byte_at(index) == '.':
         index += 1
@@ -169,7 +178,7 @@ public function parse_double(text: str) -> double:
             let value_byte = text.byte_at(index)
             if value_byte < 48 or value_byte > 57:
                 break
-            value += double<-(value_byte - 48) * scale
+            value += (value_byte - 48) * scale
             scale *= 0.1
             index += 1
     if index < text.len:
@@ -204,11 +213,13 @@ public function parse_double(text: str) -> double:
         return -value
     return value
 
+
 ## `Key: 123 kB` -> 123.  The unit is not applied here.
 public function key_value(text: str, key: str) -> ulong:
     if not text.starts_with(key):
         return 0
     return number_after(text, key.len)
+
 
 ## Decode a `\040`-style octal escape used by `/proc/mounts` for spaces.
 ## The caller owns the returned string and must release it.
@@ -220,14 +231,20 @@ public function unescape_mount(text: str) -> string.String:
             let a = text.byte_at(index + 1)
             let b = text.byte_at(index + 2)
             let c = text.byte_at(index + 3)
-            if a >= 48 and a <= 55 and b >= 48 and b <= 55 and c >= 48 and c <= 55:
-                let value = ubyte<-((int<-(a - 48) * 64) + (int<-(b - 48) * 8) + int<-(c - 48))
+            let octal = (
+                a >= 48 and a <= 55 and b >= 48 and b <= 55 and c >= 48 and c <= 55
+            )
+            if octal:
+                let value = ubyte<-(
+                    (int<-(a - 48) * 64) + (int<-(b - 48) * 8) + int<-(c - 48)
+                )
                 result.push_byte(value)
                 index += 4
                 continue
         result.push_byte(text.byte_at(index))
         index += 1
     return result
+
 
 ## Last occurrence of a byte.  `/proc/<pid>/stat` needs the final `)` because
 ## the command name inside the parentheses may itself contain parentheses.

@@ -9,6 +9,7 @@ import ui.font as font
 import ui.layout as layout
 import ui.theme as theme
 
+
 public function cpu_card(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -20,7 +21,9 @@ public function cpu_card(
 
     var percent_buffer: str_buffer[32]
     format.format_percent(ref_of(percent_buffer), stats.total_percent, 1)
-    font.draw(font.TextSize.xl, percent_buffer.as_str(), content.x, content.y, palette.text)
+    font.draw(
+        font.TextSize.xl, percent_buffer.as_str(), content.x, content.y, palette.text
+    )
     let percent_width = font.measure(font.TextSize.xl, percent_buffer.as_str())
     font.draw(
         font.TextSize.xs,
@@ -122,7 +125,7 @@ public function cpu_card(
     if columns < 4:
         columns = 4
     let cell_gap = 5.0
-    let cell_width = (content.width - cell_gap * float<-(columns - 1)) / float<-columns
+    let cell_width = (content.width - cell_gap * (columns - 1)) / columns
     let cell_height = 26.0
     var rows = int<-((core_bottom - core_top + cell_gap) / (cell_height + cell_gap))
     if rows < 1:
@@ -136,8 +139,8 @@ public function cpu_card(
     while index < shown:
         let column = index % columns
         let row = index / columns
-        let x = content.x + float<-column * (cell_width + cell_gap)
-        let y = core_top + float<-row * (cell_height + cell_gap)
+        let x = content.x + column * (cell_width + cell_gap)
+        let y = core_top + row * (cell_height + cell_gap)
         let cell = layout.rect(x, y, cell_width, cell_height)
         rl.draw_rectangle_rounded(cell, 0.18, 6, palette.panel_alt)
         let percent = stats.cores[index]
@@ -151,12 +154,19 @@ public function cpu_card(
                 theme.dimmed(heat, 80),
             )
         rl.draw_rectangle_rec(
-            layout.rect(x + 3.0, y + cell_height - 3.0, (cell_width - 6.0) * percent / 100.0, 2.0),
+            layout.rect(
+                x + 3.0,
+                y + cell_height - 3.0,
+                (cell_width - 6.0) * percent / 100.0,
+                2.0,
+            ),
             heat,
         )
         var label_buffer: str_buffer[16]
         label_buffer.assign_format(f"#{index}")
-        font.draw(font.TextSize.xs, label_buffer.as_str(), x + 4.0, y + 3.0, palette.muted)
+        font.draw(
+            font.TextSize.xs, label_buffer.as_str(), x + 4.0, y + 3.0, palette.muted
+        )
         var value_buffer: str_buffer[16]
         format.format_percent(ref_of(value_buffer), percent, 0)
         draw.text_right(
@@ -180,6 +190,7 @@ public function cpu_card(
             palette.dim,
         )
 
+
 public function memory_card(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -190,7 +201,9 @@ public function memory_card(
 
     var percent_buffer: str_buffer[32]
     format.format_percent(ref_of(percent_buffer), memory.used_percent, 1)
-    font.draw(font.TextSize.xl, percent_buffer.as_str(), content.x, content.y, palette.text)
+    font.draw(
+        font.TextSize.xl, percent_buffer.as_str(), content.x, content.y, palette.text
+    )
     var total_buffer: str_buffer[48]
     var used_buffer: str_buffer[32]
     format.format_bytes(ref_of(used_buffer), memory.used)
@@ -214,20 +227,32 @@ public function memory_card(
     var free_width = 0.0
     var cached_width = 0.0
     if memory.total > 0:
-        cached_width = content.width * (float<-memory.cached * 100.0 / float<-memory.total) / 100.0
-        free_width = content.width * (float<-memory.available * 100.0 / float<-memory.total) / 100.0
+        let cached_ratio = double<-memory.cached / double<-memory.total
+        let available_ratio = double<-memory.available / double<-memory.total
+        cached_width = content.width * float<-cached_ratio
+        free_width = content.width * float<-available_ratio
     let avail_bar = layout.rect(content.x, content.y + 58.0, content.width, 6.0)
     rl.draw_rectangle_rounded(avail_bar, 0.5, 8, palette.meter_bg)
     if cached_width > 0.0:
         rl.draw_rectangle_rounded(
-            layout.rect(avail_bar.x, avail_bar.y, clamp_float(cached_width, 0.0, avail_bar.width), avail_bar.height),
+            layout.rect(
+                avail_bar.x,
+                avail_bar.y,
+                clamp_float(cached_width, 0.0, avail_bar.width),
+                avail_bar.height,
+            ),
             0.5,
             8,
             palette.mem_cached,
         )
     if free_width > cached_width:
         rl.draw_rectangle_rounded(
-            layout.rect(avail_bar.x + cached_width, avail_bar.y, free_width - cached_width, avail_bar.height),
+            layout.rect(
+                avail_bar.x + cached_width,
+                avail_bar.y,
+                free_width - cached_width,
+                avail_bar.height,
+            ),
             0.5,
             8,
             theme.dimmed(palette.mem_free, 200),
@@ -297,7 +322,9 @@ public function memory_card(
         format.format_bytes(ref_of(swap_total), memory.swap_total)
         var swap_label: str_buffer[64]
         swap_label.assign_format(f"SWAP #{swap_left.as_str()} / #{swap_total.as_str()}")
-        font.draw(font.TextSize.xs, swap_label.as_str(), content.x, swap_y, palette.muted)
+        font.draw(
+            font.TextSize.xs, swap_label.as_str(), content.x, swap_y, palette.muted
+        )
         draw.meter(
             palette,
             layout.rect(content.x, swap_y + 16.0, content.width, 5.0),
@@ -314,16 +341,20 @@ public function memory_card(
         var vram_total: str_buffer[24]
         format.format_bytes(ref_of(vram_used), snapshot.gpu.mem_used)
         format.format_bytes(ref_of(vram_total), snapshot.gpu.mem_total)
-        gpu_buffer.assign_format(
-            f"GPU #{snapshot.gpu.utilization:.0}%  #{vram_used.as_str()} / #{vram_total.as_str()}"
+        gpu_buffer.assign_format(f"GPU #{snapshot.gpu.utilization:.0}%  ")
+        gpu_buffer.append(vram_used.as_str())
+        gpu_buffer.append(" / ")
+        gpu_buffer.append(vram_total.as_str())
+        font.draw(
+            font.TextSize.xs, gpu_buffer.as_str(), content.x, gpu_y, palette.muted
         )
-        font.draw(font.TextSize.xs, gpu_buffer.as_str(), content.x, gpu_y, palette.muted)
         draw.meter(
             palette,
             layout.rect(content.x + content.width - 90.0, gpu_y + 5.0, 90.0, 4.0),
             snapshot.gpu.utilization / 100.0,
             palette.proc_accent,
         )
+
 
 function draw_legend_row(
     palette: theme.Theme,
@@ -355,6 +386,7 @@ function draw_legend_row(
         width - 120.0,
         palette.text,
     )
+
 
 public function network_card(
     palette: theme.Theme,
@@ -390,7 +422,9 @@ public function network_card(
             )
             let half = (content.height - 12.0) / 2.0
             let down_bounds = layout.rect(content.x, content.y, content.width, half)
-            let up_bounds = layout.rect(content.x, content.y + half + 12.0, content.width, half)
+            let up_bounds = layout.rect(
+                content.x, content.y + half + 12.0, content.width, half
+            )
 
             draw_rate_block(
                 palette,
@@ -415,6 +449,7 @@ public function network_card(
                 window_samples(graph_seconds, snapshot.interval_seconds),
             )
 
+
 function draw_rate_block(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -435,7 +470,9 @@ function draw_rate_block(
 
     var rate_buffer: str_buffer[32]
     format.format_rate(ref_of(rate_buffer), rate)
-    font.draw(font.TextSize.lg, rate_buffer.as_str(), bounds.x, label_y + 16.0, palette.text)
+    font.draw(
+        font.TextSize.lg, rate_buffer.as_str(), bounds.x, label_y + 16.0, palette.text
+    )
     var session_buffer: str_buffer[48]
     var transfer_buffer: str_buffer[32]
     format.format_transfer(ref_of(transfer_buffer), session)
@@ -468,11 +505,11 @@ function draw_rate_block(
         limit,
     )
 
+
 public function disk_card(
     palette: theme.Theme,
     bounds: rl.Rectangle,
     snapshot: ref[sample.Snapshot],
-    graph_seconds: int,
 ) -> void:
     let content = draw.card(palette, bounds, "DISKS", palette.disk_accent)
     var read_buffer: str_buffer[32]
@@ -491,7 +528,13 @@ public function disk_card(
     )
 
     if snapshot.disks.mounts.len() == 0:
-        font.draw(font.TextSize.sm, "no real filesystems", content.x, content.y + 8.0, palette.dim)
+        font.draw(
+            font.TextSize.sm,
+            "no real filesystems",
+            content.x,
+            content.y + 8.0,
+            palette.dim,
+        )
         return
 
     let row_height = 38.0
@@ -506,7 +549,7 @@ public function disk_card(
         match snapshot.disks.mounts.at(ptr_uint<-index):
             Option.some as payload:
                 let mount = payload.value
-                let y = content.y + float<-index * row_height
+                let y = content.y + index * row_height
                 draw.text_fitted(
                     font.TextSize.sm,
                     mount.name.as_str(),
@@ -526,7 +569,9 @@ public function disk_card(
                     palette.muted,
                 )
                 let bar = layout.rect(content.x, y + 19.0, content.width, 5.0)
-                draw.meter(palette, bar, mount.used_percent / 100.0, palette.disk_accent)
+                draw.meter(
+                    palette, bar, mount.used_percent / 100.0, palette.disk_accent
+                )
                 var usage_buffer: str_buffer[64]
                 var used_buffer: str_buffer[24]
                 var total_buffer: str_buffer[24]
@@ -573,15 +618,17 @@ public function disk_card(
             palette.dim,
         )
 
+
 function window_samples(graph_seconds: int, interval_seconds: double) -> int:
     if interval_seconds <= 0.0:
         return graph_seconds
-    let count = double<-graph_seconds / interval_seconds
+    let count = graph_seconds / interval_seconds
     if count < 1.0:
         return 1
     if count > 1024.0:
         return 1024
     return int<-count
+
 
 public function clamp_float(value: float, low: float, high: float) -> float:
     if value < low:

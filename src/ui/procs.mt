@@ -43,6 +43,7 @@ public struct Metrics:
     show_thr: bool
     show_state: bool
 
+
 public function content_of(bounds: rl.Rectangle) -> rl.Rectangle:
     return layout.rect(
         bounds.x + 16.0,
@@ -50,6 +51,7 @@ public function content_of(bounds: rl.Rectangle) -> rl.Rectangle:
         bounds.width - 32.0,
         bounds.height - 58.0,
     )
+
 
 public function metrics_for(
     bounds: rl.Rectangle,
@@ -128,11 +130,13 @@ public function metrics_for(
         show_state = state_w > 0.0,
     )
 
+
 public function visible_rows_for(
     bounds: rl.Rectangle,
     state: ref[view.State],
 ) -> int:
     return metrics_for(bounds, state).visible_rows
+
 
 public function draw(
     palette: theme.Theme,
@@ -176,6 +180,7 @@ public function draw(
     if metrics.inspector_width > 0.0:
         draw_inspector(palette, metrics, snapshot, state)
 
+
 function draw_filter(
     palette: theme.Theme,
     metrics: Metrics,
@@ -197,7 +202,12 @@ function draw_filter(
         state.rows_dirty = true
     let mouse = rl.get_mouse_position()
     if rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
-        if in_rect(layout.rect(bounds.x - 2.0, bounds.y - 2.0, bounds.width + 4.0, bounds.height + 4.0), mouse):
+        if in_rect(
+            layout.rect(
+                bounds.x - 2.0, bounds.y - 2.0, bounds.width + 4.0, bounds.height + 4.0
+            ),
+            mouse,
+        ):
             state.filter_editing = true
         else:
             state.filter_editing = false
@@ -221,6 +231,7 @@ function draw_filter(
             bounds.y + 7.0,
             palette.dim,
         )
+
 
 function draw_header(
     palette: theme.Theme,
@@ -309,18 +320,28 @@ function draw_header(
         if mouse.y >= metrics.table.y and mouse.y < metrics.rows_top:
             if in_range(mouse.x, metrics.pid_x, metrics.pid_w):
                 state.set_sort(procs.ProcSort.pid)
-            else if metrics.show_user and in_range(mouse.x, metrics.user_x, metrics.user_w):
+            else if (
+                metrics.show_user
+                and in_range(mouse.x, metrics.user_x, metrics.user_w)
+            ):
                 state.set_sort(procs.ProcSort.user)
             else if in_range(mouse.x, metrics.cpu_x, metrics.cpu_w):
                 state.set_sort(procs.ProcSort.cpu)
             else if in_range(mouse.x, metrics.mem_x, metrics.mem_w):
                 state.set_sort(procs.ProcSort.memory)
-            else if metrics.show_thr and in_range(mouse.x, metrics.thr_x, metrics.thr_w):
+            else if (
+                metrics.show_thr
+                and in_range(mouse.x, metrics.thr_x, metrics.thr_w)
+            ):
                 state.set_sort(procs.ProcSort.threads)
-            else if metrics.show_state and in_range(mouse.x, metrics.state_x, metrics.state_w):
+            else if (
+                metrics.show_state
+                and in_range(mouse.x, metrics.state_x, metrics.state_w)
+            ):
                 state.set_sort(procs.ProcSort.state)
             else if mouse.x >= metrics.command_x:
                 state.set_sort(procs.ProcSort.name)
+
 
 function header_label(
     palette: theme.Theme,
@@ -340,6 +361,7 @@ function header_label(
         text_buffer.append(label)
     let _ = prefix
     draw.text_fitted(font.TextSize.xs, text_buffer.as_str(), x, y, width - 4.0, color)
+
 
 function draw_rows(
     palette: theme.Theme,
@@ -369,7 +391,7 @@ function draw_rows(
                 break
             Option.some as row_payload:
                 let tree_row = row_payload.value
-                let y = metrics.rows_top + float<-row * ROW_HEIGHT
+                let y = metrics.rows_top + row * ROW_HEIGHT
                 let row_rect = layout.rect(
                     metrics.table.x, y, metrics.table.width, ROW_HEIGHT
                 )
@@ -402,7 +424,10 @@ function draw_rows(
         state.scroll += direction
         if state.scroll < 0:
             state.scroll = 0
-        if int<-rows > metrics.visible_rows and state.scroll > int<-rows - metrics.visible_rows:
+        if (
+            int<-rows > metrics.visible_rows
+            and state.scroll > int<-rows - metrics.visible_rows
+        ):
             state.scroll = int<-rows - metrics.visible_rows
 
     ## Row clicks.
@@ -413,7 +438,7 @@ function draw_rows(
             match state.rows.at(ptr_uint<-absolute):
                 Option.some as row_payload:
                     let tree_row = row_payload.value
-                    let arrow_x = metrics.command_x + float<-tree_row.depth * 14.0 + 14.0
+                    let arrow_x = metrics.command_x + tree_row.depth * 14.0 + 14.0
                     if tree_row.has_children and mouse.x < arrow_x:
                         snapshot.processes.toggle_collapsed(tree_row.pid)
                         state.rows_dirty = true
@@ -421,6 +446,7 @@ function draw_rows(
                         state.selected_pid = tree_row.pid
                 Option.none:
                     pass
+
 
 function draw_process_row(
     palette: theme.Theme,
@@ -496,7 +522,7 @@ function draw_process_row(
         )
 
     ## Tree indentation and a hand-drawn chevron.  No glyph dependency.
-    var indent_x = metrics.command_x + float<-tree_row.depth * 14.0
+    var indent_x = metrics.command_x + tree_row.depth * 14.0
     if tree_row.depth > 0:
         rl.draw_line_ex(
             rl.Vector2(x = indent_x - 7.0, y = y + 6.0),
@@ -522,6 +548,7 @@ function draw_process_row(
         command_width,
         primary,
     )
+
 
 function draw_chevron(
     palette: theme.Theme,
@@ -557,6 +584,7 @@ function draw_chevron(
             color,
         )
 
+
 function draw_inspector(
     palette: theme.Theme,
     metrics: Metrics,
@@ -586,14 +614,18 @@ function draw_inspector(
     var name = details.name.as_str()
     if name.len == 0:
         name = details.cmd.as_str()
-    draw.text_fitted(font.TextSize.lg, name, bounds.x, bounds.y, bounds.width, palette.text)
+    draw.text_fitted(
+        font.TextSize.lg, name, bounds.x, bounds.y, bounds.width, palette.text
+    )
     var id_buffer: str_buffer[64]
     var cpu_buffer: str_buffer[16]
     format.format_percent(ref_of(cpu_buffer), details.cpu_percent, 1)
     id_buffer.assign_format(
         f"PID #{details.pid}   CPU #{cpu_buffer.as_str()}   #{details.threads} threads"
     )
-    font.draw(font.TextSize.xs, id_buffer.as_str(), bounds.x, bounds.y + 30.0, palette.muted)
+    font.draw(
+        font.TextSize.xs, id_buffer.as_str(), bounds.x, bounds.y + 30.0, palette.muted
+    )
 
     var command_y = bounds.y + 50.0
     command_y = draw_wrapped(
@@ -679,6 +711,7 @@ function draw_inspector(
             state.pending_pid = details.pid
     let _ = snapshot
 
+
 function info_row(
     palette: theme.Theme,
     x: float,
@@ -696,6 +729,7 @@ function info_row(
         width - 90.0,
         palette.text,
     )
+
 
 function draw_wrapped(
     value: str,
@@ -728,6 +762,7 @@ function draw_wrapped(
         line += 1
     return current_y
 
+
 function row_at(metrics: Metrics, mouse: rl.Vector2) -> int:
     if not in_rect(metrics.table, mouse):
         return -1
@@ -738,13 +773,16 @@ function row_at(metrics: Metrics, mouse: rl.Vector2) -> int:
         return -1
     return offset
 
+
 function in_rect(bounds: rl.Rectangle, point: rl.Vector2) -> bool:
     let inside_x = point.x >= bounds.x and point.x < bounds.x + bounds.width
     let inside_y = point.y >= bounds.y and point.y < bounds.y + bounds.height
     return inside_x and inside_y
 
+
 function in_range(value: float, start: float, width: float) -> bool:
     return value >= start and value < start + width
+
 
 function process_state_text(state: ubyte) -> str:
     match state:
@@ -767,6 +805,7 @@ function process_state_text(state: ubyte) -> str:
         _:
             return "?"
 
+
 function state_text_for(state: ubyte) -> str:
     match state:
         82:
@@ -787,6 +826,7 @@ function state_text_for(state: ubyte) -> str:
             return "dead"
         _:
             return "unknown"
+
 
 function process_state_color(palette: theme.Theme, state: ubyte) -> rl.Color:
     match state:

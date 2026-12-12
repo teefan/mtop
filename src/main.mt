@@ -12,6 +12,7 @@ import std.raylib as rl
 import std.stdio as io
 import std.string as string
 
+
 function print_usage() -> void:
     io.print_line("MTop - native Linux system monitor")
     io.print_line("")
@@ -33,6 +34,7 @@ function print_usage() -> void:
     io.print_line("      Space pause, / filter, K signals, N interface, Q quit.")
     io.print_line("Data comes from /proc and /sys. MTop is read-only unless a")
     io.print_line("signal is sent from the inspector or the signal menu.")
+
 
 function main(args: span[str]) -> int:
     var settings = config.Config.defaults()
@@ -137,7 +139,7 @@ function main(args: span[str]) -> int:
         rl.set_config_flags(
             rl.ConfigFlags.FLAG_WINDOW_RESIZABLE
             | rl.ConfigFlags.FLAG_WINDOW_HIDDEN
-            | rl.ConfigFlags.FLAG_VSYNC_HINT
+            | rl.ConfigFlags.FLAG_VSYNC_HINT,
         )
     else:
         rl.set_config_flags(

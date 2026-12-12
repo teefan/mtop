@@ -37,6 +37,7 @@ public struct State:
     toast_until: double
     options_theme: string.String
 
+
 extending State:
     public static function create() -> State:
         return State(
@@ -191,7 +192,6 @@ extending State:
                     payload.value,
                     snapshot.system.uptime_seconds,
                     sys.clock_ticks(),
-                    snapshot.system.page_size,
                 )
                 this.details_pid = this.selected_pid
 

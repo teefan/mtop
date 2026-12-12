@@ -33,6 +33,7 @@ public struct NetState:
     addresses_loaded: bool
     sample_count: ptr_uint
 
+
 extending NetState:
     public static function create() -> NetState:
         return NetState(
@@ -99,7 +100,8 @@ extending NetState:
                             let raw_name = line[0..colon.value].trim_ascii_whitespace()
                             if raw_name.len == 0:
                                 continue
-                            var rate_words = parse.Words.create(line[colon.value + 1..line.len])
+                            let rates = line[colon.value + 1..line.len]
+                            var rate_words = parse.Words.create(rates)
                             var field: int = 0
                             var rx: ulong = 0
                             var tx: ulong = 0
@@ -117,7 +119,12 @@ extending NetState:
 
         this.remove_missing()
 
-    editable function update_interface(name: str, rx: ulong, tx: ulong, elapsed: double) -> void:
+    editable function update_interface(
+        name: str,
+        rx: ulong,
+        tx: ulong,
+        elapsed: double,
+    ) -> void:
         var index: ptr_uint = 0
         while index < this.interfaces.len():
             match this.interfaces.at(index):
@@ -128,13 +135,15 @@ extending NetState:
                             return
                         updated.seen = true
                         if updated.previous_rx <= rx:
-                            updated.rx_rate = double<-(rx - updated.previous_rx) / elapsed
-                            updated.rx_session += rx - updated.previous_rx
+                            let delta_rx = rx - updated.previous_rx
+                            updated.rx_rate = delta_rx / elapsed
+                            updated.rx_session += delta_rx
                         else:
                             updated.rx_rate = 0.0
                         if updated.previous_tx <= tx:
-                            updated.tx_rate = double<-(tx - updated.previous_tx) / elapsed
-                            updated.tx_session += tx - updated.previous_tx
+                            let delta_tx = tx - updated.previous_tx
+                            updated.tx_rate = delta_tx / elapsed
+                            updated.tx_session += delta_tx
                         else:
                             updated.tx_rate = 0.0
                         updated.previous_rx = rx
@@ -151,7 +160,7 @@ extending NetState:
                     pass
             index += 1
 
-        var fresh = NetIface(
+        let fresh = NetIface(
             name = string.String.from_str(name),
             ipv4 = string.String.create(),
             connected = read_operstate(name),
@@ -254,7 +263,7 @@ extending NetState:
     ## getifaddrs + sockaddr unions for a label.
     editable function load_addresses() -> void:
         this.addresses_loaded = true
-        var args: array[str, 6] = ("ip", "-o", "-4", "addr", "show", "up")
+        let args: array[str, 6] = ("ip", "-o", "-4", "addr", "show", "up")
         match process.capture(args.as_span()):
             Result.failure as failure:
                 var error = failure.error
@@ -312,6 +321,7 @@ extending NetState:
                 Option.none:
                     pass
             index += 1
+
 
 function read_operstate(name: str) -> bool:
     var base = string.String.create()

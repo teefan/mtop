@@ -53,6 +53,7 @@ public struct App:
     screenshot_done: bool
     window_configured: bool
 
+
 extending App:
     public static function create(settings: config.Config, settings_path: str) -> App:
         var themes = theme.ThemeLibrary.create()
@@ -68,7 +69,7 @@ extending App:
             layout = layout.compute(WINDOW_W, WINDOW_H),
             clock = 0.0,
             last_sample_clock = -1000.0,
-            sample_interval = float<-settings.interval_ms / 1000.0,
+            sample_interval = settings.interval_ms / 1000.0,
             frames = 0,
             samples = 0,
             last_sample_ms = 0.0,
@@ -188,7 +189,9 @@ extending App:
             return
         if this.view.overlay == view.Overlay.help:
             return
-        let options_pressed = input.just_pressed(rl.KeyboardKey.KEY_O) or input.just_pressed(rl.KeyboardKey.KEY_F2)
+        var options_pressed = input.just_pressed(rl.KeyboardKey.KEY_O)
+        if input.just_pressed(rl.KeyboardKey.KEY_F2):
+            options_pressed = true
         if options_pressed:
             if this.view.overlay == view.Overlay.options:
                 this.view.overlay = view.Overlay.none
@@ -221,7 +224,9 @@ extending App:
         if input.just_pressed(rl.KeyboardKey.KEY_Q):
             sapp.request_exit()
             return
-        let filter_pressed = input.just_pressed(rl.KeyboardKey.KEY_SLASH) or input.just_pressed(rl.KeyboardKey.KEY_F)
+        var filter_pressed = input.just_pressed(rl.KeyboardKey.KEY_SLASH)
+        if input.just_pressed(rl.KeyboardKey.KEY_F):
+            filter_pressed = true
         if filter_pressed:
             this.view.filter_editing = true
             this.view.filter_focus = true
@@ -247,7 +252,9 @@ extending App:
             ## Placeholder reserved for the graph style cycle.
             pass
 
-        let visible = procs_ui.visible_rows_for(this.layout.processes, ref_of(this.view))
+        let visible = procs_ui.visible_rows_for(
+            this.layout.processes, ref_of(this.view)
+        )
         if input.just_pressed(rl.KeyboardKey.KEY_UP):
             this.view.move(-1, visible)
             this.view.refresh_details(ref_of(this.snapshot))
@@ -322,12 +329,7 @@ extending App:
             ref_of(this.snapshot),
             this.config.graph_seconds,
         )
-        cards.disk_card(
-            this.palette,
-            this.layout.disks,
-            ref_of(this.snapshot),
-            this.config.graph_seconds,
-        )
+        cards.disk_card(this.palette, this.layout.disks, ref_of(this.snapshot))
         procs_ui.draw(
             this.palette,
             this.layout.processes,
@@ -363,8 +365,8 @@ extending App:
     editable function draw_options(frame: sapp.Frame) -> void:
         rl.draw_rectangle(0, 0, frame.width, frame.height, theme.color(0, 0, 0, 180))
         let bounds = layout.rect(
-            float<-frame.width / 2.0 - 300.0,
-            float<-frame.height / 2.0 - 220.0,
+            frame.width / 2.0 - 300.0,
+            frame.height / 2.0 - 220.0,
             600.0,
             440.0,
         )
@@ -394,7 +396,9 @@ extending App:
         )
 
         var y = bounds.y + 94.0
-        font.draw(font.TextSize.xs, "THEME", bounds.x + 26.0, y + 5.0, this.palette.muted)
+        font.draw(
+            font.TextSize.xs, "THEME", bounds.x + 26.0, y + 5.0, this.palette.muted
+        )
         draw.text_center(
             font.TextSize.sm,
             this.theme_name.as_str(),
@@ -413,7 +417,9 @@ extending App:
             name.release()
         y += 42.0
 
-        font.draw(font.TextSize.xs, "SAMPLE", bounds.x + 26.0, y + 5.0, this.palette.muted)
+        font.draw(
+            font.TextSize.xs, "SAMPLE", bounds.x + 26.0, y + 5.0, this.palette.muted
+        )
         var interval_buffer: str_buffer[24]
         interval_buffer.assign_format(f"#{this.config.interval_ms} ms")
         draw.text_center(
@@ -425,14 +431,20 @@ extending App:
             this.palette.text,
         )
         if gui.button(layout.rect(bounds.x + 220.0, y, 70.0, 26.0), "-") > 0:
-            this.config.interval_ms = config.clamp_interval(this.config.interval_ms - 250)
-            this.sample_interval = float<-this.config.interval_ms / 1000.0
+            this.config.interval_ms = config.clamp_interval(
+                this.config.interval_ms - 250
+            )
+            this.sample_interval = this.config.interval_ms / 1000.0
         if gui.button(layout.rect(bounds.x + 470.0, y, 70.0, 26.0), "+") > 0:
-            this.config.interval_ms = config.clamp_interval(this.config.interval_ms + 250)
-            this.sample_interval = float<-this.config.interval_ms / 1000.0
+            this.config.interval_ms = config.clamp_interval(
+                this.config.interval_ms + 250
+            )
+            this.sample_interval = this.config.interval_ms / 1000.0
         y += 42.0
 
-        font.draw(font.TextSize.xs, "HISTORY", bounds.x + 26.0, y + 5.0, this.palette.muted)
+        font.draw(
+            font.TextSize.xs, "HISTORY", bounds.x + 26.0, y + 5.0, this.palette.muted
+        )
         var history_buffer: str_buffer[24]
         history_buffer.assign_format(f"#{this.config.graph_seconds} s")
         draw.text_center(
@@ -444,9 +456,13 @@ extending App:
             this.palette.text,
         )
         if gui.button(layout.rect(bounds.x + 220.0, y, 70.0, 26.0), "-") > 0:
-            this.config.graph_seconds = config.clamp_graph(this.config.graph_seconds - 30)
+            this.config.graph_seconds = config.clamp_graph(
+                this.config.graph_seconds - 30
+            )
         if gui.button(layout.rect(bounds.x + 470.0, y, 70.0, 26.0), "+") > 0:
-            this.config.graph_seconds = config.clamp_graph(this.config.graph_seconds + 30)
+            this.config.graph_seconds = config.clamp_graph(
+                this.config.graph_seconds + 30
+            )
         y += 48.0
 
         var tree_value = this.view.tree
@@ -463,7 +479,9 @@ extending App:
         y += 34.0
         var paused_value = this.view.paused
         if gui.check_box(
-            layout.rect(bounds.x + 26.0, y, 220.0, 24.0), "Pause process list", paused_value
+            layout.rect(
+                bounds.x + 26.0, y, 220.0, 24.0
+            ), "Pause process list", paused_value,
         ) > 0:
             this.view.paused = paused_value
             if not this.view.paused:
@@ -495,8 +513,8 @@ extending App:
     editable function draw_signal_menu(frame: sapp.Frame) -> void:
         rl.draw_rectangle(0, 0, frame.width, frame.height, theme.color(0, 0, 0, 180))
         let bounds = layout.rect(
-            float<-frame.width / 2.0 - 210.0,
-            float<-frame.height / 2.0 - 170.0,
+            frame.width / 2.0 - 210.0,
+            frame.height / 2.0 - 170.0,
             420.0,
             340.0,
         )
@@ -521,14 +539,16 @@ extending App:
             this.palette.muted,
         )
         let signals: array[int, 6] = (15, 9, 2, 1, 19, 18)
-        let labels: array[str, 6] = ("TERM (15)", "KILL (9)", "INT (2)", "HUP (1)", "STOP (19)", "CONT (18)")
+        let labels: array[str, 6] = (
+            "TERM (15)", "KILL (9)", "INT (2)", "HUP (1)", "STOP (19)", "CONT (18)"
+        )
         var index: int = 0
         while index < 6:
             let column = index % 2
             let row = index / 2
             let button = layout.rect(
-                bounds.x + 24.0 + float<-column * 190.0,
-                bounds.y + 84.0 + float<-row * 46.0,
+                bounds.x + 24.0 + column * 190.0,
+                bounds.y + 84.0 + row * 46.0,
                 170.0,
                 32.0,
             )
@@ -545,15 +565,20 @@ extending App:
             this.palette.dim,
         )
         if gui.button(
-            layout.rect(bounds.x + bounds.width - 124.0, bounds.y + bounds.height - 46.0, 100.0, 28.0),
+            layout.rect(
+                bounds.x + bounds.width - 124.0,
+                bounds.y + bounds.height - 46.0,
+                100.0,
+                28.0,
+            ),
             "Cancel",
         ) > 0:
             this.view.overlay = view.Overlay.none
 
     editable function draw_toast(frame: sapp.Frame) -> void:
         let bounds = layout.rect(
-            float<-frame.width / 2.0 - 180.0,
-            float<-frame.height - 76.0,
+            frame.width / 2.0 - 180.0,
+            frame.height - 76.0,
             360.0,
             30.0,
         )
@@ -584,9 +609,17 @@ extending App:
 
     public editable function finish(headless_frames: int) -> int:
         let procs = this.snapshot.processes.processes.len()
-        io.print_line(
-            f"mtop smoke frames=#{this.frames} samples=#{this.samples} procs=#{procs} first_ms=#{this.first_sample_ms:.2} sample_ms=#{this.max_sample_ms:.2} slow=#{this.slow_samples} theme=#{this.theme_name.as_str()}"
+        var smoke = string.String.create()
+        defer: smoke.release()
+        smoke.append_format(
+            f"mtop smoke frames=#{this.frames} samples=#{this.samples}"
         )
+        smoke.append_format(f" procs=#{procs}")
+        smoke.append_format(f" first_ms=#{this.first_sample_ms:.2}")
+        smoke.append_format(f" sample_ms=#{this.max_sample_ms:.2}")
+        smoke.append_format(f" slow=#{this.slow_samples}")
+        smoke.append_format(f" theme=#{this.theme_name.as_str()}")
+        io.print_line(smoke.as_str())
         let _ = headless_frames
         var verdict = 0
         if procs == 0 and this.samples > 0:
@@ -624,11 +657,18 @@ public function latch(snapshot: ref[inp.InputSnapshot], dt: double) -> void:
         rl.KeyboardKey.KEY_SLASH, rl.is_key_down(rl.KeyboardKey.KEY_SLASH)
     )
 
-public function step(state: ref[App], input: ref[inp.InputSnapshot], dt: double) -> void:
+
+public function step(
+    state: ref[App],
+    input: ref[inp.InputSnapshot],
+    dt: double,
+) -> void:
     state.step(input, dt)
+
 
 public function draw(state: ref[App], frame: sapp.Frame) -> void:
     state.draw(frame)
+
 
 public function finish(state: ref[App], headless_frames: int) -> int:
     return state.finish(headless_frames)
@@ -643,6 +683,7 @@ function env_or(name: str, fallback: str) -> str:
         Option.none:
             pass
     return fallback
+
 
 function sort_from(name: str) -> procs.ProcSort:
     if name.equal("memory") or name.equal("mem"):
@@ -659,6 +700,7 @@ function sort_from(name: str) -> procs.ProcSort:
         return procs.ProcSort.state
     return procs.ProcSort.cpu
 
+
 function sort_name(value: procs.ProcSort) -> str:
     return match value:
         procs.ProcSort.cpu: "cpu"
@@ -668,6 +710,7 @@ function sort_name(value: procs.ProcSort) -> str:
         procs.ProcSort.user: "user"
         procs.ProcSort.threads: "threads"
         procs.ProcSort.state: "state"
+
 
 function next_sort(current: procs.ProcSort) -> procs.ProcSort:
     return match current:
@@ -679,6 +722,7 @@ function next_sort(current: procs.ProcSort) -> procs.ProcSort:
         procs.ProcSort.threads: procs.ProcSort.state
         procs.ProcSort.state: procs.ProcSort.cpu
 
+
 ## Raygui style setup must happen after InitWindow; the first draw is the right
 ## place.  The 16 px Inter face is already registered by `font.ensure`.
 function apply_gui_theme(palette: theme.Theme) -> void:
@@ -687,6 +731,7 @@ function apply_gui_theme(palette: theme.Theme) -> void:
     style_control(gui.Control.BUTTON, palette)
     style_control(gui.Control.CHECKBOX, palette)
     style_control(gui.Control.COMBOBOX, palette)
+
 
 function style_control(control: gui.Control, palette: theme.Theme) -> void:
     gui.set_style(
