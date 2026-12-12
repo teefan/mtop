@@ -254,42 +254,6 @@ function draw_grid(palette: theme.Theme, bounds: rl.Rectangle) -> void:
         step += 1
 
 
-## A compact sparkline that fills the given box, no axes or baseline.
-public function sparkline(
-    bounds: rl.Rectangle,
-    samples: ref[hist.History],
-    maximum: float,
-    color: rl.Color,
-) -> void:
-    let width = int<-bounds.width
-    let available = samples.len()
-    if width <= 1 or available < 2 or maximum <= 0.0:
-        return
-    var count = available
-    if count > ptr_uint<-width:
-        count = ptr_uint<-width
-    let start_column = width - int<-count
-    var previous = rl.Vector2(x = bounds.x, y = bounds.y + bounds.height)
-    var has_previous = false
-    var column: int = 0
-    while column < int<-count:
-        let value = samples.at(available - count + ptr_uint<-column)
-        var ratio = value / maximum
-        if ratio > 1.0:
-            ratio = 1.0
-        if ratio < 0.0:
-            ratio = 0.0
-        let point = rl.Vector2(
-            x = bounds.x + start_column + column,
-            y = bounds.y + bounds.height - bounds.height * ratio,
-        )
-        if has_previous:
-            rl.draw_line_ex(previous, point, 1.0, color)
-        previous = point
-        has_previous = true
-        column += 1
-
-
 ## A pill with a colored dot and one line of text.
 public function pill(
     palette: theme.Theme,

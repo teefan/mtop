@@ -33,6 +33,7 @@ for module in \
     std/input.mt \
     std/env.mt \
     std/stdio.mt \
+    std/libc.mt \
     std/process.mt \
     std/time.mt \
     std/vec.mt; do
@@ -46,7 +47,7 @@ done
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/mtop-toolchain-XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-"$MTC_BIN" build src/main.mt -o "$WORK/mtop"
+"$MTC_BIN" build . --profile debug -o "$WORK/mtop"
 if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
     MT_MTOP_SMOKE_FRAMES=300 "$WORK/mtop" >"$WORK/smoke.log" 2>&1
     grep -q "mtop smoke frames=" "$WORK/smoke.log" || {

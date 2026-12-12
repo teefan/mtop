@@ -466,39 +466,6 @@ public function network_card(
             )
 
 
-function draw_compact_rate(
-    palette: theme.Theme,
-    x: float,
-    y: float,
-    width: float,
-    label: str,
-    rate: double,
-    session: ulong,
-    accent: rl.Color,
-    download: bool,
-) -> void:
-    var arrow = "↓"
-    if not download:
-        arrow = "↑"
-    font.draw(font.TextSize.xs, arrow, x, y + 3.0, accent)
-    font.draw(font.TextSize.xs, label, x + 14.0, y + 3.0, palette.muted)
-    var rate_buffer: str_buffer[32]
-    format.format_rate(ref_of(rate_buffer), rate)
-    font.draw(font.TextSize.sm, rate_buffer.as_str(), x + 68.0, y + 1.0, palette.text)
-    var session_buffer: str_buffer[48]
-    var transfer_buffer: str_buffer[32]
-    format.format_transfer(ref_of(transfer_buffer), session)
-    session_buffer.assign_format(f"total #{transfer_buffer.as_str()}")
-    draw.text_right(
-        font.TextSize.xs,
-        session_buffer.as_str(),
-        x + width,
-        y + 3.0,
-        170.0,
-        palette.dim,
-    )
-
-
 function draw_rate_block(
     palette: theme.Theme,
     bounds: rl.Rectangle,

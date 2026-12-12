@@ -5,6 +5,7 @@ import data.sample as sample
 import format
 import std.raygui as gui
 import std.raylib as rl
+import sys
 import ui.draw as draw
 import ui.font as font
 import ui.layout as layout
@@ -178,7 +179,7 @@ public function draw(
     else:
         draw_rows(palette, metrics, snapshot, state)
     if metrics.inspector_width > 0.0:
-        draw_inspector(palette, metrics, snapshot, state)
+        draw_inspector(palette, metrics, state)
 
 
 function draw_filter(
@@ -590,7 +591,6 @@ function draw_chevron(
 function draw_inspector(
     palette: theme.Theme,
     metrics: Metrics,
-    snapshot: ref[sample.Snapshot],
     state: ref[view.State],
 ) -> void:
     let bounds = metrics.inspector
@@ -697,21 +697,20 @@ function draw_inspector(
         var x = bounds.x
         let width = 58.0
         if gui.button(layout.rect(x, button_y, width, 26.0), "TERM") > 0:
-            state.pending_signal = 15
+            state.pending_signal = sys.SIGNAL_TERM
             state.pending_pid = details.pid
         x += width + 6.0
         if gui.button(layout.rect(x, button_y, width, 26.0), "KILL") > 0:
-            state.pending_signal = 9
+            state.pending_signal = sys.SIGNAL_KILL
             state.pending_pid = details.pid
         x += width + 6.0
         if gui.button(layout.rect(x, button_y, width, 26.0), "STOP") > 0:
-            state.pending_signal = 19
+            state.pending_signal = sys.SIGNAL_STOP
             state.pending_pid = details.pid
         x += width + 6.0
         if gui.button(layout.rect(x, button_y, width, 26.0), "CONT") > 0:
-            state.pending_signal = 18
+            state.pending_signal = sys.SIGNAL_CONT
             state.pending_pid = details.pid
-    let _ = snapshot
 
 
 function info_row(

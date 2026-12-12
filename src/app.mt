@@ -206,17 +206,17 @@ extending App:
             return
         if this.view.overlay == view.Overlay.signal:
             if input.just_pressed(rl.KeyboardKey.KEY_ONE):
-                this.request_signal(15)
+                this.request_signal(sys.SIGNAL_TERM)
             else if input.just_pressed(rl.KeyboardKey.KEY_TWO):
-                this.request_signal(9)
+                this.request_signal(sys.SIGNAL_KILL)
             else if input.just_pressed(rl.KeyboardKey.KEY_THREE):
-                this.request_signal(2)
+                this.request_signal(sys.SIGNAL_INT)
             else if input.just_pressed(rl.KeyboardKey.KEY_FOUR):
-                this.request_signal(1)
+                this.request_signal(sys.SIGNAL_HUP)
             else if input.just_pressed(rl.KeyboardKey.KEY_FIVE):
-                this.request_signal(19)
+                this.request_signal(sys.SIGNAL_STOP)
             else if input.just_pressed(rl.KeyboardKey.KEY_SIX):
-                this.request_signal(18)
+                this.request_signal(sys.SIGNAL_CONT)
             return
 
         if this.view.filter_editing:
@@ -314,7 +314,6 @@ extending App:
             this.palette,
             this.layout.header,
             ref_of(this.snapshot),
-            this.theme_name.as_str(),
         )
         cards.cpu_card(
             this.palette,
@@ -538,7 +537,14 @@ extending App:
             bounds.y + 52.0,
             this.palette.muted,
         )
-        let signals: array[int, 6] = (15, 9, 2, 1, 19, 18)
+        let signals: array[int, 6] = (
+            sys.SIGNAL_TERM,
+            sys.SIGNAL_KILL,
+            sys.SIGNAL_INT,
+            sys.SIGNAL_HUP,
+            sys.SIGNAL_STOP,
+            sys.SIGNAL_CONT,
+        )
         let labels: array[str, 6] = (
             "TERM (15)", "KILL (9)", "INT (2)", "HUP (1)", "STOP (19)", "CONT (18)"
         )

@@ -20,7 +20,7 @@ grid, and keyboard-first interaction. MTop keeps every btop decision — the sam
 `/proc` truth, the same process controls, the same themes — and spends the GUI
 budget on things a terminal cannot do:
 
-- a real 60 fps graph with one pixel per sample and a smooth area;
+- a real 60 fps graph drawn at pixel resolution with a smooth area;
 - actual typography (Inter at five sizes), not a 10-pixel bitmap;
 - click-to-sort column headers, exact row hit-testing, wheel scrolling;
 - an always-visible process inspector with TERM/KILL/STOP/CONT buttons;
@@ -42,7 +42,7 @@ report is in [`design/feasibility.md`](design/feasibility.md).
   live filter; tree view with collapsible nodes; pause; inspector with parent,
   nice, start time, RSS/VSZ, disk I/O, executable, and signals.
 - **GPU** — NVIDIA via a one-second `nvidia-smi` stream; AMD via sysfs.
-- **Battery** — percentage, charge state, estimated time remaining.
+- **Battery** — percentage, charge state, and time remaining in the header pill.
 - **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
   standard directories.
 - **Read-only by default** — the only writes are your own config and an explicit
@@ -124,7 +124,7 @@ mtop [options]
 Headless runs never map a window and print one machine-readable line:
 
 ```text
-mtop smoke frames=1800 samples=31 procs=576 first_ms=17.6 sample_ms=4.3 slow=0 theme=mtop
+mtop smoke frames=1800 samples=31 procs=580 first_ms=17.6 sample_ms=4.2 slow=0 theme=mtop
 ```
 
 `first_ms` is the one-time identity pass over every PID. `sample_ms` is the
@@ -245,8 +245,8 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 
 | Metric | Value |
 |---|---|
-| Steady-state sample, ~590 processes | **4.2–9.1 ms** |
-| First sample (identity pass) | 17–27 ms |
+| Steady-state sample, ~580 processes | **4.0–5.8 ms** |
+| First sample (identity pass) | 17–24 ms |
 | Hidden frame rate | 400–600 fps |
 | Release binary | 2.0 MB |
 | RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
@@ -267,7 +267,7 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [ ] Process presets and saved layouts
 - [ ] Mouse-drag column resizing
 
-MTop is a first-party Milk Tea dogfooding project. Real language/library gaps
-found while building it are fixed upstream, released, and pinned here; the
-compiler emits all C. See [`design/feasibility.md`](design/feasibility.md) for
-the honest gaps and the effort estimate.
+MTop is a first-party Milk Tea dogfooding project. Language and library gaps
+found while building it are reported and fixed upstream where sensible; the
+compiler emits all C. The open findings are in
+[`design/feasibility.md`](design/feasibility.md).

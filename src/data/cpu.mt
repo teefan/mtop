@@ -141,7 +141,7 @@ extending CpuState:
                 defer: page.release()
                 this.consume_stat(page.as_str())
 
-        this.freq_mhz = this.read_frequency(this.core_count)
+        this.freq_mhz = this.read_frequency()
         this.temp_c = this.read_temperature()
         this.total_history.push(this.total_percent)
         this.sample_count += 1
@@ -227,8 +227,7 @@ extending CpuState:
 
     ## Averages every `cpu MHz` line.  One `/proc/cpuinfo` read is cheaper than
     ## 32–256 sysfs opens, which matters on large machines.
-    function read_frequency(core_count: int) -> float:
-        let _ = core_count
+    function read_frequency() -> float:
         match io.read_text("/proc/cpuinfo"):
             Option.some as payload:
                 var page = payload.value

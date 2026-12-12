@@ -1,9 +1,18 @@
-# MTop house style: 88 columns, shared with the other Milk Tea projects.
-# Preference rewrites that make code less readable in a dense UI file are
-# ignored; correctness rules stay on.
+# MTop house style: 88 columns.  The selection mirrors the compiler repo's
+# correctness-first default, with `line-too-long` added because the house
+# limit is part of the gate.  Style preferences stay opt-in.
 max_line_length: 88
-ignore:
-  - prefer-inline-if
-  - prefer-conditional-expression
-  - prefer-struct-with
-  - prefer-try
+select:
+  - missing-return
+  - self-assignment
+  - self-comparison
+  - useless-expression
+  - dead-assignment
+  - duplicate-if-condition
+  - constant-condition
+  - redundant-else
+  - loop-single-iteration
+  - borrow-and-mutate
+  - reserved-primitive-name
+  - line-too-long
+ignore: []

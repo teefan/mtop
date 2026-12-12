@@ -71,20 +71,8 @@ public function find(text: str, needle: str) -> Option[ptr_uint]:
     return Option[ptr_uint].none
 
 
-## True when `text` starts with `prefix` and the remainder starts with one of
-## the separators a `/proc` key uses (`:`, space, tab).
-public function is_key(text: str, prefix: str) -> bool:
-    if not text.starts_with(prefix):
-        return false
-    if text.len == prefix.len:
-        return true
-    let value_byte = text.byte_at(prefix.len)
-    return value_byte == ':' or value_byte == 32 or value_byte == 9
-
-
 ## First decimal integer after `offset`, ignoring leading non-digits.  Returns
-## 0 when there is no digit; callers that need to distinguish absence test
-## `has_digits`.
+## 0 when there is no digit.
 public function number_after(text: str, offset: ptr_uint) -> ulong:
     var index = offset
     while index < text.len:
@@ -100,16 +88,6 @@ public function number_after(text: str, offset: ptr_uint) -> ulong:
         result = result * 10 + ulong<-(value_byte - 48)
         index += 1
     return result
-
-
-public function has_digit(text: str) -> bool:
-    var index: ptr_uint = 0
-    while index < text.len:
-        let value_byte = text.byte_at(index)
-        if value_byte >= 48 and value_byte <= 57:
-            return true
-        index += 1
-    return false
 
 
 public function parse_ulong(text: str) -> ulong:

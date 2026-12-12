@@ -1,7 +1,7 @@
 ## Optional GPU card.
 ##
-## NVIDIA is queried through `nvidia-smi` every ten samples (a query costs tens
-## of milliseconds, so it must not run at the sample rate).  AMD exposes live
+## NVIDIA is read from a one-second `nvidia-smi -lms 1000` stream; a one-shot
+## query is the fallback when the stream cannot start.  AMD exposes live
 ## utilization and VRAM through sysfs and is read every sample.  A machine with
 ## neither simply has no GPU card.
 
@@ -24,12 +24,10 @@ public struct GpuState:
     mem_used: ulong
     mem_total: ulong
     temp_c: float
-    power_w: float
     valid: bool
     detected: bool
     countdown: int
     utilization_history: history.History
-    sample_count: ptr_uint
     streaming: bool
     stream: process.ChildProcess
     stream_buffer: string.String
@@ -45,12 +43,10 @@ extending GpuState:
             mem_used = 0,
             mem_total = 0,
             temp_c = -1000.0,
-            power_w = 0.0,
             valid = false,
             detected = false,
             countdown = 0,
             utilization_history = history.History.create(),
-            sample_count = 0,
             streaming = false,
             stream = zero[process.ChildProcess],
             stream_buffer = string.String.create(),
@@ -82,7 +78,6 @@ extending GpuState:
             this.countdown = 10
         this.countdown -= 1
         this.utilization_history.push(this.utilization)
-        this.sample_count += 1
 
     editable function detect() -> void:
         this.detected = true
@@ -266,7 +261,7 @@ function read_hwmon_temperature(device_base: str) -> float:
 function start_nvidia_stream(state: ref[GpuState]) -> bool:
     let argv: array[str, 7] = (
         "nvidia-smi",
-        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
         "--format=csv,noheader,nounits",
         "-i",
         "0",
@@ -288,7 +283,7 @@ function start_nvidia_stream(state: ref[GpuState]) -> bool:
 function query_nvidia_once(state: ref[GpuState]) -> bool:
     let argv: array[str, 5] = (
         "nvidia-smi",
-        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
         "--format=csv,noheader,nounits",
         "-i",
         "0",
@@ -314,17 +309,17 @@ function query_nvidia_once(state: ref[GpuState]) -> bool:
 
 
 function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
-    var fields = zero[array[str, 6]]
+    var fields = zero[array[str, 5]]
     var start: ptr_uint = 0
     var count: int = 0
-    while count < 6 and start <= line.len:
+    while count < 5 and start <= line.len:
         var stop = start
         while stop < line.len and line.byte_at(stop) != ',':
             stop += 1
         fields[count] = line[start..stop].trim_ascii_whitespace()
         count += 1
         start = stop + 1
-    if count < 6:
+    if count < 5:
         return false
     if state.name.len() == 0:
         state.name.assign(fields[0])
@@ -333,6 +328,5 @@ function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
     state.mem_total = parse.parse_ulong(fields[3]) * 1024 * 1024
     let temperature = parse.parse_double(fields[4])
     state.temp_c = if temperature > -100.0: float<-temperature else: -1000.0
-    state.power_w = float<-parse.parse_double(fields[5])
     state.valid = true
     return true

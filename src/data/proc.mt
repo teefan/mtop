@@ -386,18 +386,6 @@ extending ProcState:
             name = string.String.from_str(line[0..first]),
         ))
 
-    public function user_for_uid(uid: int) -> string.String:
-        var index: ptr_uint = 0
-        while index < this.users.len():
-            match this.users.at(index):
-                Option.some as payload:
-                    if payload.value.uid == uid:
-                        return string.String.from_str(payload.value.name.as_str())
-                Option.none:
-                    pass
-            index += 1
-        return string.String.from_str(f"#{uid}")
-
     public function find(pid: int) -> Option[Process]:
         let index = this.index_of(pid)
         if index < 0:
@@ -412,16 +400,6 @@ extending ProcState:
             return
         unsafe:
             read(pointer).collapsed = not read(pointer).collapsed
-
-    public editable function set_all_collapsed(value: bool) -> void:
-        var index: ptr_uint = 0
-        while index < this.processes.len():
-            let pointer = this.processes.get(index) else:
-                index += 1
-                continue
-            unsafe:
-                read(pointer).collapsed = value
-            index += 1
 
 ## Global sort selection.  `Vec.sort_by` takes a plain `proc`, so the key and
 ## direction live here and are set immediately before the sort (single-threaded).

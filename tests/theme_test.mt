@@ -1,7 +1,6 @@
 ## Theme colors and btop `.theme` import.
 
 import std.fs as fs
-import std.path as path
 import std.string as string
 import ui.theme as theme
 
@@ -56,10 +55,16 @@ function test_default_theme() -> void:
 
 @[test]
 function test_btop_theme() -> void:
-    var directory = fs.temporary_directory()
-    defer: directory.release()
-    var file = path.join(directory.as_str(), "mtop-test.theme")
+    var file = string.String.create()
     defer: file.release()
+    match fs.create_temporary_file_in_system_temp("mtop-theme-", ".theme"):
+        Result.success as payload:
+            file = payload.value
+        Result.failure as failure:
+            var error = failure.error
+            error.release()
+            expect(false, "theme fixture create failed")
+            return
     let body = (
         "theme[main_bg]=\"#101820\"\n"
         + "theme[main_fg]=\"#eeeeee\"\n"

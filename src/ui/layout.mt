@@ -1,4 +1,4 @@
-## Responsive card layout.  All rectangles are integer pixels.
+## Responsive card layout.
 
 import std.raylib as rl
 
@@ -13,7 +13,6 @@ public struct Layout:
     network: rl.Rectangle
     disks: rl.Rectangle
     processes: rl.Rectangle
-    inspector_width: float
 
 
 public function compute(width: int, height: int) -> Layout:
@@ -66,7 +65,6 @@ public function compute(width: int, height: int) -> Layout:
                 content_width,
                 proc_h,
             ),
-            inspector_width = if content_width > 900.0: 330.0 else: 280.0,
         )
 
     let top_h = content_height * 0.34
@@ -100,7 +98,6 @@ public function compute(width: int, height: int) -> Layout:
             content_width,
             proc_h,
         ),
-        inspector_width = 360.0,
     )
 
 
@@ -110,16 +107,3 @@ public function rect(x: float, y: float, width: float, height: float) -> rl.Rect
 
 public function right(value: rl.Rectangle) -> float:
     return value.x + value.width
-
-
-public function bottom(value: rl.Rectangle) -> float:
-    return value.y + value.height
-
-
-public function inset(value: rl.Rectangle, amount: float) -> rl.Rectangle:
-    return rect(
-        value.x + amount,
-        value.y + amount,
-        value.width - amount * 2.0,
-        value.height - amount * 2.0,
-    )

@@ -13,7 +13,6 @@ public struct SystemInfo:
     load5: double
     load15: double
     cpu_model: string.String
-    core_count: int
     page_size: ulong
 
 
@@ -28,7 +27,6 @@ extending SystemInfo:
             load5 = 0.0,
             load15 = 0.0,
             cpu_model = string.String.create(),
-            core_count = 1,
             page_size = 4096,
         )
 

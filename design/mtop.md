@@ -44,8 +44,8 @@ resize.
 | Themes | Yes | built-in + **btop `.theme` import** |
 | Options UI | Yes | live settings overlay |
 | Config persistence | Yes | `~/.config/mtop/mtop.conf` |
-| Battery meter | Yes | `/sys/class/power_supply` |
-| GPU card (optional) | Yes | NVIDIA `nvidia-smi` cache; AMD sysfs |
+| Battery meter | Yes | header pill: percent, charge state, time left |
+| GPU card (optional) | Yes | NVIDIA streamed `nvidia-smi`; AMD sysfs |
 | Presets | Deferred | one clean default layout first |
 | Logs/update check | Out of scope | not a monitor decision |
 
@@ -82,7 +82,7 @@ Layers:
 
 | Layer | Modules | Rule |
 |---|---|---|
-| ABI | `c/statvfs.mt`, `c/posix.mt` | tiny, Linux-only, no policy |
+| ABI | `c/linux.mt` | tiny, Linux-only, no policy |
 | Parsing | `data/*.mt` | pure functions over `str`; testable |
 | Sampling | `data/sample.mt`, `data/proc.mt` | owns PIDs and histories; no drawing |
 | Model | `app.mt`, `config.mt`, `history.mt` | input edges, selection, settings |
@@ -117,18 +117,18 @@ line. This matches btop's method and is independent of sample interval.
 |---|---|
 | CPU totals / cores | `/proc/stat` |
 | CPU model | `/proc/cpuinfo` |
-| CPU frequency | `/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq` |
+| CPU frequency | `/proc/cpuinfo`, `scaling_cur_freq` fallback |
 | CPU temperature | `/sys/class/hwmon/*/temp*_input` + `name` |
 | Memory / swap | `/proc/meminfo` |
 | Load / uptime | `/proc/loadavg`, `/proc/uptime` |
-| Network | `/proc/net/dev` |
+| Network | `/proc/net/dev`, `operstate`, one `ip -o -4 addr` call |
 | Disk capacity | `/proc/self/mounts` + `statvfs(3)` |
 | Disk I/O | `/proc/diskstats` |
 | Processes | `/proc/<pid>/{stat,status,comm,cmdline}` |
 | Users | `/etc/passwd` |
 | Battery | `/sys/class/power_supply/BAT*/` |
 | OS / kernel | `/etc/os-release`, `/proc/sys/kernel/osrelease` |
-| NVIDIA GPU | `nvidia-smi --query-gpu=...` every 5 s |
+| NVIDIA GPU | `nvidia-smi -lms 1000`, streamed |
 | AMD GPU | `/sys/class/drm/card*/device/` + hwmon |
 
 ## 5. Visual design
@@ -137,7 +137,7 @@ line. This matches btop's method and is independent of sample interval.
 
 ```
 ┌ header ───────────────────────────────────────────────────────────────┐
-│ MTOP  hostname · Arch Linux · kernel     CPU 62°C  BAT 84%   14:32:07 │
+│ MTOP  hostname · Arch Linux · kernel  CPU 62°C PWR 84% 2h10m 14:32:07 │
 ├───────────────────────────────────────┬───────────────────────────────┤
 │ CPU                                    │ MEMORY                        │
 │  big total graph + live stat strip     │  used / available meters      │
@@ -151,9 +151,10 @@ line. This matches btop's method and is independent of sample interval.
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
-At narrow widths the grid collapses: CPU and memory stack, net/disk become a
-row, and the process inspector moves below the table. The minimum usable size
-is 960×640.
+At narrow widths the grid collapses: CPU and memory stack on the left, network
+and disks on the right, and the process table spans the bottom. The inspector
+hides when the table cannot keep 720 px. The minimum window is 1100×700;
+1280×800 is the comfortable floor.
 
 ### 5.2 Materials
 
@@ -161,18 +162,20 @@ is 960×640.
 - A signature "milk tea" palette: matcha green, roasted amber, rose, cream.
 - Numeric readouts in Inter SemiBold; labels in Inter Regular; commands in
   Inter Regular. All text is a real TTF atlas, not the Raygui bitmap font.
-- Graphs are 1 px sample columns with a soft vertical gradient and a brighter
-  leading edge. No braille, no terminal cell quantization: one sample per pixel
-  column.
+- Graphs are drawn one pixel column at a time, interpolating between samples,
+  with a soft vertical gradient and a brighter leading edge. No braille, no
+  terminal cell quantization.
 - Core heat uses green → amber → rose interpolation, never a flat rainbow.
 
 ### 5.3 Pixel rules
 
-- All rectangles and text origins land on integer pixels.
-- Font atlas sizes are exact draw sizes where possible (16 and 24).
+- The UI draws at native scale; there is no fractional UI scale factor.
+  Rectangles are computed from the window size, so a card edge or core cell
+  may land on a fractional pixel; hit rectangles follow the drawn rows.
+- Font atlas sizes are exact draw sizes (12/14/16/24/32).
 - No fractional scaling of the UI; only the font atlas may be sampled.
-- One accent per card, used for the title, the leading graph edge, and the
-  selected row, so the eye can navigate the grid.
+- One accent per card, used for the title and the leading graph edge, so the eye
+  can navigate the grid.
 
 ## 6. Interaction
 
@@ -207,16 +210,14 @@ rectangles handle table rows and headers so selection stays exact.
 MTop parses the same `theme[key]="#RRGGBB"` files btop and bpytop use. It
 searches:
 
-1. `$XDG_CONFIG_HOME/btop/themes`
-2. `$HOME/.config/btop/themes`
-3. `/usr/share/btop/themes`
-4. `/usr/local/share/btop/themes`
-5. `$XDG_CONFIG_HOME/mtop/themes`
-6. `$HOME/.config/mtop/themes`
+1. `$XDG_CONFIG_HOME/mtop/themes` / `$HOME/.config/mtop/themes`
+2. `$XDG_CONFIG_HOME/btop/themes` / `$HOME/.config/btop/themes`
+3. `/usr/local/share/btop/themes`
+4. `/usr/share/btop/themes`
 
 Known keys map onto the MTop palette; unknown keys are ignored. This makes
-every btop theme a drop-in MTop theme. MTop also ships four built-ins: `mtop`,
-`nord`, `gruvbox`, `tokyo-night`.
+every btop theme a drop-in MTop theme. The built-in `mtop` palette is always
+present; any other name resolves to a btop theme file.
 
 ### 7.2 Config
 
@@ -225,7 +226,7 @@ Plain `key=value` at `$XDG_CONFIG_HOME/mtop/mtop.conf`:
 ```ini
 theme=mtop
 interval_ms=1000
-graph_seconds=120
+graph_seconds=60
 proc_tree=false
 proc_sort=cpu
 proc_reverse=false
@@ -258,30 +259,33 @@ parser that hides the stall.
 - `tests/config_test.mt` — defaults, unknown-key preservation, round trip.
 - `tests/history_test.mt` — ring-buffer ordering and min/max.
 - `tests/proc_test.mt` — CPU% math, sorting, tree flattening, filter match.
-- `scripts/ui-tour.sh` — hidden-window screenshots and a 900-frame soak.
+- `tests/integration_test.mt` — a real two-sample `/proc` run.
+- `scripts/ui-tour.sh` — hidden-window screenshots and a 1,800-frame soak.
 - The smoke line is machine-readable:
 
 ```
-mtop smoke frames=1800 samples=31 procs=576 first_ms=17.6 sample_ms=4.3 slow=0 theme=mtop
+mtop smoke frames=1800 samples=31 procs=580 first_ms=17.6 sample_ms=4.2 slow=0 theme=mtop
 ```
 
-The gate fails on a missing smoke line, a steady-state sample over 40 ms, or a
-leaked process entry across a soak.
+The hidden smoke fails on an unparsable smoke line or a steady-state sample
+over 40 ms; the UI tour additionally fails on a missing screenshot.
 
 ## 10. Feasibility
 
 **Verdict: high.** Every required data source is a stable Linux interface.
 Milk Tea already supplies the hard pieces used by Veil and Pearl: Raylib,
 Raygui, TTF atlases, `std.fs`, `std.app`, `std.vec`, `std.map`, `std.time`,
-`std.process`, real tests, and C FFI. The only new ABI surface is two small
-functions (`statvfs`, `kill`), both proven in a probe before this design.
+`std.process`, real tests, and C FFI. The only new ABI surface is small
+(`statvfs`, `kill`, `open`/`pread`/`close`, `getpagesize`, `sysconf`), proven
+in a probe before this design.
 
 Risks, in order:
 
 1. **Process-table cost.** 300–500 PIDs at 1 Hz can allocate heavily if every
    string is reread. Mitigation: per-PID cache and `stat`-only refresh.
-2. **GPU breadth.** NVIDIA uses a 5 s `nvidia-smi` cache; AMD uses sysfs.
-   Neither is required for v0.1 to be useful; the card hides cleanly.
+2. **GPU breadth.** NVIDIA uses a streaming `nvidia-smi -lms 1000` child; AMD
+   uses sysfs. Neither is required for v0.1 to be useful; the card hides
+   cleanly.
 3. **Font atlas coverage.** Process names can contain arbitrary UTF-8.
    Inter plus a DejaVu fallback covers ordinary desktop processes; invalid
    names are shown lossily rather than aborting a refresh.

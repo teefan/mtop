@@ -31,7 +31,6 @@ public struct NetState:
     down_history: history.History
     up_history: history.History
     addresses_loaded: bool
-    sample_count: ptr_uint
 
 
 extending NetState:
@@ -42,7 +41,6 @@ extending NetState:
             down_history = history.History.create(),
             up_history = history.History.create(),
             addresses_loaded = false,
-            sample_count = 0,
         )
 
     public editable function release() -> void:
@@ -70,7 +68,6 @@ extending NetState:
                 var page = payload.value
                 defer: page.release()
                 this.consume(page.as_str(), elapsed)
-                this.sample_count += 1
                 this.choose_interface()
                 this.push_history()
 

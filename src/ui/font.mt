@@ -159,10 +159,6 @@ public function ensure() -> void:
         index += 1
 
 
-public function loaded(size: TextSize) -> bool:
-    return font_set.valid[int<-size]
-
-
 public function release() -> void:
     var index: ptr_uint = 0
     while index < 5:
@@ -207,11 +203,3 @@ public function measure(size: TextSize, value: str) -> float:
             font_set.fonts[index], value, float<-pixel_size(size), 1.0
         ).x
     return rl.measure_text(value, pixel_size(size))
-
-
-public function line_height(size: TextSize) -> float:
-    return pixel_size(size) + 4.0
-
-
-public function baseline(size: TextSize) -> float:
-    return pixel_size(size)

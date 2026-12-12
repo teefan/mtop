@@ -38,8 +38,6 @@ public struct Theme:
     mem_free: rl.Color
     net_down: rl.Color
     net_up: rl.Color
-    process_lo: rl.Color
-    process_hi: rl.Color
     meter_bg: rl.Color
     good: rl.Color
     warn: rl.Color
@@ -233,8 +231,6 @@ public function default_theme() -> Theme:
         mem_free = color(83, 98, 87, 255),
         net_down = color(124, 201, 214, 255),
         net_up = color(126, 217, 160, 255),
-        process_lo = color(124, 201, 214, 255),
-        process_hi = color(242, 184, 128, 255),
         meter_bg = color(28, 39, 32, 255),
         good = color(126, 217, 160, 255),
         warn = color(242, 184, 128, 255),
@@ -468,10 +464,6 @@ function apply_color(theme: ref[Theme], key: str, value: rl.Color) -> void:
         theme.net_down = value
     else if key.equal("upload_start"):
         theme.net_up = value
-    else if key.equal("process_start"):
-        theme.process_lo = value
-    else if key.equal("process_end"):
-        theme.process_hi = value
 
 
 function theme_directory(kind: str) -> string.String:

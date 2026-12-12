@@ -35,7 +35,6 @@ public struct State:
     pending_pid: int
     toast: string.String
     toast_until: double
-    options_theme: string.String
 
 
 extending State:
@@ -60,14 +59,12 @@ extending State:
             pending_pid = 0,
             toast = string.String.create(),
             toast_until = 0.0,
-            options_theme = string.String.create(),
         )
 
     public editable function release() -> void:
         this.rows.release()
         this.details.release()
         this.toast.release()
-        this.options_theme.release()
 
     public function filter() -> str:
         return this.filter_buffer.as_str()

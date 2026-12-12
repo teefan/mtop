@@ -39,7 +39,7 @@ $ mtc build . --profile release
 built . -> build/mtop-release      # 2.0 MB binary
 
 $ MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
-mtop smoke frames=1800 samples=31 procs=589 first_ms=18.9 sample_ms=4.4 slow=0 theme=mtop
+mtop smoke frames=1800 samples=31 procs=580 first_ms=17.55 sample_ms=4.21 slow=0 theme=mtop
 ```
 
 The hidden-window tour captures main, help, options, signal, filter, and tree
@@ -84,13 +84,13 @@ with a known gap; **Deferred** = not in v0.1.
 
 ## 4. Performance
 
-Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~590 processes:
+Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~580 processes:
 
 | Metric | Measured |
 |---|---|
-| First sample (identity pass) | 17–27 ms |
+| First sample (identity pass) | 17–24 ms |
 | Steady-state sample, debug | 8.3–9.5 ms |
-| Steady-state sample, release | **4.2–4.4 ms** |
+| Steady-state sample, release | **4.0–5.8 ms** |
 | Frame rate, hidden | 400–600 fps |
 | Visible 1600×1000 frame | 60 fps target, no observed drops in the tour |
 | Release binary | 2.0 MB |
@@ -110,73 +110,115 @@ allocation. That is the main reason the steady sample is 4 ms in release.
 
 ## 5. Milk Tea findings
 
-These are the real friction points found while building. None blocked the
-project; four are worth fixing upstream.
+Verified against the pinned **0.29.9** release on 2026-12-12. The gate runs
+`check -Werror`, `lint`, `format --check`, and `test`; `--full` adds a build and
+the hidden smoke. Both format and lint read `.mt-lint.yml`, so the 88-column
+house rule is enforced on both paths. None of the findings below blocked the
+project; the open ones are reported rather than worked around silently.
 
 ### 5.1 `#` is the interpolation marker, not a literal
 
 `f"pid #{pid}"` prints `pid 42`, not `pid #42`. `##` prints a literal `#`.
-This is consistent with the format-string syntax but is a discoverability trap:
-labels, ports, and prompt-style text are common. **Suggestion:** document `##`
-next to the format-string examples, or add a test that pins it.
+The manual documents interpolation but never pairs it with the `##` escape.
+**Suggestion:** document `##` next to the format-string examples, or add a test
+that pins it. **Status:** open.
 
 ### 5.2 `str.slice(start, count)` vs `str[start..stop]`
 
 `slice` takes a length; range indexing takes a stop. Mixing them produced a
 `str slice length out of bounds` at runtime during the first `/proc/stat`
-parser. The manual documents both, but the two adjacent APIs invite the error.
+parser. The `slice` method now lives in `std.str`, so it also needs
+`import std.str`; the two adjacent APIs still invite the error.
 **Suggestion:** add one example that shows both on the same string.
+**Status:** open.
 
-### 5.3 `let … else:` unwraps; match arms bind the payload
+### 5.3 `let … else:` unwraps; match arms bind the option aggregate
 
 ```mt
 let value = find(text, "x") else: return   # value is ptr_uint
 match find(text, "x"):
-    Option.some as value:                   # value is the payload struct
-        use(value.value)
+    Option.some as value:                   # value is the Option aggregate
+        use(value.value)                    # the payload is one level down
 ```
 
-This is correct and consistent with the manual, but a reader moving between the
-two forms will write `.value` in the wrong place. `mtc check` does not catch the
-mistake; the C compiler does. **Suggestion:** a targeted diagnostic for
-`Option.some as x:` followed by a direct arithmetic use of `x` would pay for
-itself immediately.
+`mtc check` now rejects `found.value` on the let-else scalar
+(`unknown field ptr_uint.value`), which catches the original mistake. The
+asymmetry remains: the match arm binds the whole `Option`, while let-else binds
+the payload. **Status:** partly fixed; the remaining form is covered by 5.9.
 
 ### 5.4 `external function` calls are not type-checked at the C boundary
 
-The first `statvfs(path: str, …)` declaration passed `mtc check` and failed in C
-because the raw function wanted `cstr`. The app now builds a `str_buffer` and
-passes `as_cstr()`. This is the same check/C parity class the Pearl review
-already flagged. **Suggestion:** when an `external function` parameter is
-`cstr`, reject a `str` argument in check, or apply the documented `as cstr`
-projection at external call sites too.
+An `external function` declared with `path: cstr` still accepts a `str`
+argument in `mtc check`; the C compiler then rejects the call
+(`incompatible type for argument 1 ... mt_str` vs `const char *`). MTop builds
+a `str_buffer` and passes `as_cstr()` at the call site.
+**Suggestion:** reject a `str` argument at a `cstr` parameter in check, or
+apply the documented `as cstr` projection at external call sites too.
+**Status:** open in 0.29.9.
 
 ### 5.5 `str_buffer` cannot append a byte
 
-`parse.unescape_mount` needs to decode `\040` into a space byte. `str_buffer`
-only has `assign`/`append`/`*_format`, so the function builds a `String` and
-pushes bytes. This is fine for a handful of mounts, but a `push_byte` on
-`str_buffer` would keep the zero-allocation path.
+`str_buffer` exposes `clear`, `assign`, `append`, `*_format`, `len`,
+`capacity`, `as_str`, and `as_cstr`; there is no `push_byte`. Decoding `\040`
+in `parse.unescape_mount` therefore builds a `String`.
+**Suggestion:** add `push_byte(ubyte)` to the builtin `str_buffer` surface.
+**Status:** open in 0.29.9.
 
 ### 5.6 No public `kill` in `std.process`
 
-`std.process` has `Process.kill`, but a monitor needs `kill(pid, sig)` for a
-PID it did not spawn. MTop binds `kill(2)` directly in `src/c/linux.mt`. A
-one-function `std.process.signal(pid, sig)` would avoid every monitor doing
-this.
+`std.process` has `ChildProcess.kill`, but a monitor needs `kill(pid, sig)` for
+a PID it did not spawn. MTop binds `kill(2)` directly in `src/c/linux.mt`.
+**Suggestion:** add a one-function `std.process.signal(pid, sig)`.
+**Status:** open in 0.29.9.
 
 ### 5.7 No `readlink` in `std.fs`
 
 The inspector wants `/proc/<pid>/exe`. `fs.canonicalize` resolves it, so this
 is a convenience gap rather than a blocker; a `read_link` would be clearer and
-would not require the target to exist.
+would not require the target to exist. **Status:** open in 0.29.9.
 
-### 5.8 Lint defaults are style-heavy
+### 5.8 Lint defaults and `lint --init` disagree
 
-`mtc lint` exits 1 for preference hints such as `prefer-inline-if` and
-`prefer-struct-with`. The compiler repository makes style opt-in; an app gate
-needs its own `.mt-lint.yml` ignore list. MTop does exactly that. **Suggestion:**
-make the shipped default match the compiler repo's correctness-first default.
+`mtc lint --init` writes a config that selects every rule, including the style
+hints (`prefer-inline-if`, `prefer-struct-with`, ...). The compiler repository's
+checked-in `.mt-lint.yml` selects only the correctness rules, and the manual
+says style rules are opt-in. MTop now uses the correctness-first select list
+plus `line-too-long` for its 88-column rule. **Status:** the MTop config is
+fixed; the `--init`/manual mismatch is open upstream.
+
+### 5.9 Format interpolation accepts a matched `Option` aggregate
+
+`mtc check` accepts an interpolated match binding that is still the `Option`
+aggregate, then the C backend fails:
+
+```mt
+match value:
+    Option.some as payload:
+        io.print_line(f"payload=#{payload}")   # check passes, C fails
+    Option.none:
+        pass
+```
+
+The C error is `aggregate value used where an integer was expected`. The manual
+says interpolations must be a `str`, `cstr`, `bool`, numeric primitive, enum,
+flags, or a type with the format hooks; `Option[int]` is none of those.
+**Suggestion:** reject non-formattable aggregate interpolations in check, or
+make `Option` implement the format hooks. **Status:** open in 0.29.9.
+
+### 5.10 Lint positions are empty for some rules
+
+`prefer-try` prints `src/data/io.mt::` with an empty line and column because
+the rule emits zero for both and the formatter still prints the separators.
+**Suggestion:** anchor the warning at the scrutinee, or omit zero positions
+from the output. **Status:** open in 0.29.9.
+
+### 5.11 `mtc test` is not safe to run twice in one directory
+
+Two concurrent `mtc test tests` runs see each other's generated
+`tests/__mt_test_runner_<pid>.mt`, and one run can report five test files
+instead of seven. MTop's own fixtures no longer share fixed temp filenames, but
+the runner still writes into the test tree. **Suggestion:** put the runner in
+the build cache or exclude it from test discovery. **Status:** open in 0.29.9.
 
 ## 6. Risks and gaps
 

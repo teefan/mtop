@@ -1,7 +1,8 @@
 # MTop handoff
 
 **Last touched:** 2026-12-12
-**State:** v0.1 working monitor, 33 tests green, hidden-window tour green.
+**State:** v0.1 working monitor, 33 tests green, hidden-window tour green. Dead
+code removed, docs synced, and the Milk Tea 0.29.9 audit findings recorded.
 
 ## Read this first
 
@@ -28,8 +29,8 @@ history, disk capacity/I/O, process table with sort/filter/tree/pause, inspector
 with signals, header battery/GPU pills, btop theme import, options panel, config
 persistence, hidden smoke, screenshots, 1,800-frame soak.
 
-Steady state on the development machine: **4.2–4.8 ms** per sample in release,
-~9 ms in debug, ~590 processes. First sample 17–27 ms (identity pass).
+Steady state on the development machine: **4.0–5.8 ms** per sample in release,
+~9 ms in debug, ~580 processes. First sample 17–24 ms (identity pass).
 
 ## Known gaps
 
@@ -42,7 +43,9 @@ Steady state on the development machine: **4.2–4.8 ms** per sample in release,
 - No presets, no mouse-drag column resize, no saved window size.
 - Compact layout is usable at 1100×700 but the minimum is 1100×700; 1280×800 is
   the comfortable floor.
-- `design/feasibility.md` lists the Milk Tea check/C and documentation gaps.
+- Layout rectangles can land on fractional pixels when the window divides
+  unevenly; full pixel snapping is still a UI QA gap.
+- `design/feasibility.md` lists the open Milk Tea check, std, and lint findings.
 
 ## Next steps
 

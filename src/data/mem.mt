@@ -21,7 +21,6 @@ public struct MemState:
     free_percent: float
     swap_percent: float
 
-    sample_count: ptr_uint
     used_history: history.History
 
 
@@ -42,7 +41,6 @@ extending MemState:
             cached_percent = 0.0,
             free_percent = 0.0,
             swap_percent = 0.0,
-            sample_count = 0,
             used_history = history.History.create(),
         )
 
@@ -54,7 +52,6 @@ extending MemState:
                 var page = payload.value
                 defer: page.release()
                 this.consume(page.as_str())
-                this.sample_count += 1
 
     public editable function consume(text: str) -> void:
         var lines = parse.Lines.create(text)

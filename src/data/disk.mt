@@ -44,7 +44,6 @@ public struct DiskState:
     write_history: history.History
     read_rate: double
     write_rate: double
-    sample_count: ptr_uint
     scan_countdown: int
 
 
@@ -57,7 +56,6 @@ extending DiskState:
             write_history = history.History.create(),
             read_rate = 0.0,
             write_rate = 0.0,
-            sample_count = 0,
             scan_countdown = 0,
         )
 
@@ -103,7 +101,6 @@ extending DiskState:
         this.update_mounts(elapsed)
         this.read_history.push(float<-this.read_rate)
         this.write_history.push(float<-this.write_rate)
-        this.sample_count += 1
 
     ## `/proc/self/mounts` is the authoritative list for the current namespace.
     editable function scan_mounts() -> void:

@@ -16,7 +16,6 @@ public function header(
     palette: theme.Theme,
     bounds: rl.Rectangle,
     snapshot: ref[sample.Snapshot],
-    theme_name: str,
 ) -> void:
     font.draw(font.TextSize.lg, "MTOP", bounds.x, bounds.y + 4.0, palette.accent)
     font.draw(
@@ -25,21 +24,6 @@ public function header(
         bounds.x + 72.0,
         bounds.y + 12.0,
         palette.dim,
-    )
-
-    var identity_buffer: str_buffer[192]
-    identity_buffer.assign(snapshot.system.hostname.as_str())
-    if bounds.width >= 1300.0:
-        identity_buffer.append("  ·  ")
-        identity_buffer.append(snapshot.system.os_name.as_str())
-        identity_buffer.append("  ·  ")
-        identity_buffer.append(snapshot.system.kernel.as_str())
-    font.draw(
-        font.TextSize.sm,
-        identity_buffer.as_str(),
-        bounds.x + 210.0,
-        bounds.y + 10.0,
-        palette.muted,
     )
 
     ## Right side: optional sensors, then the clock.
@@ -59,9 +43,20 @@ public function header(
     if snapshot.battery.present and snapshot.battery.percent >= 0.0:
         var battery_buffer: str_buffer[16]
         format.format_percent(ref_of(battery_buffer), snapshot.battery.percent, 0)
-        var battery_label: str_buffer[48]
-        battery_label.assign_format(f"BAT #{battery_buffer.as_str()}")
-        let battery_width = 104.0
+        var battery_value: str_buffer[64]
+        battery_value.assign(battery_buffer.as_str())
+        if snapshot.battery.status.as_str().equal("Charging"):
+            battery_value.append("  CHG")
+        else if snapshot.battery.status.as_str().equal("Full"):
+            battery_value.append("  FULL")
+        else if snapshot.battery.seconds_left > 0:
+            var remaining: str_buffer[24]
+            format.format_duration(
+                ref_of(remaining), snapshot.battery.seconds_left
+            )
+            battery_value.append("  ")
+            battery_value.append(remaining.as_str())
+        let battery_width = 150.0
         draw.pill(
             palette,
             right - battery_width,
@@ -69,7 +64,7 @@ public function header(
             battery_width,
             if snapshot.battery.percent < 20.0: palette.bad else: palette.good,
             "POWER",
-            battery_label.as_str(),
+            battery_value.as_str(),
         )
         right -= battery_width + 8.0
 
@@ -117,7 +112,25 @@ public function header(
         "LOAD",
         load_buffer.as_str(),
     )
-    let _ = theme_name
+
+    ## Host identity fills the gap between the mark and the pill block.  The
+    ## fitted draw keeps a long hostname from running under the pills at 1100.
+    var identity_buffer: str_buffer[192]
+    identity_buffer.assign(snapshot.system.hostname.as_str())
+    if bounds.width >= 1300.0:
+        identity_buffer.append("  ·  ")
+        identity_buffer.append(snapshot.system.os_name.as_str())
+        identity_buffer.append("  ·  ")
+        identity_buffer.append(snapshot.system.kernel.as_str())
+    let identity_width = right - load_width - (bounds.x + 210.0) - 12.0
+    draw.text_fitted(
+        font.TextSize.sm,
+        identity_buffer.as_str(),
+        bounds.x + 210.0,
+        bounds.y + 10.0,
+        identity_width,
+        palette.muted,
+    )
 
 
 public function footer(

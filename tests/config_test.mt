@@ -3,7 +3,6 @@
 import config
 import data.parse as parse
 import std.fs as fs
-import std.path as path
 import std.string as string
 
 
@@ -53,10 +52,16 @@ function test_clamps() -> void:
 
 @[test]
 function test_round_trip_keeps_unknown() -> void:
-    var directory = fs.temporary_directory()
-    defer: directory.release()
-    var file = path.join(directory.as_str(), "mtop-test.conf")
+    var file = string.String.create()
     defer: file.release()
+    match fs.create_temporary_file_in_system_temp("mtop-config-", ".conf"):
+        Result.success as payload:
+            file = payload.value
+        Result.failure as failure:
+            var error = failure.error
+            error.release()
+            expect(false, "config fixture create failed")
+            return
     var settings = config.Config.defaults()
     defer: settings.release()
     settings.consume("future_key=kept\n")

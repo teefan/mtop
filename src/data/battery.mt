@@ -8,10 +8,8 @@ public struct BatteryState:
     present: bool
     percent: float
     status: string.String
-    power_w: float
     seconds_left: ulong
     energy_now: ulong
-    energy_full: ulong
     detected: bool
     base_path: string.String
 
@@ -22,10 +20,8 @@ extending BatteryState:
             present = false,
             percent = -1.0,
             status = string.String.create(),
-            power_w = 0.0,
             seconds_left = 0,
             energy_now = 0,
-            energy_full = 0,
             detected = false,
             base_path = string.String.create(),
         )
@@ -62,11 +58,7 @@ extending BatteryState:
                 this.status.assign("Unknown")
 
         this.energy_now = read_energy(base_path_of(this), "energy_now")
-        this.energy_full = read_energy(base_path_of(this), "energy_full")
         var power = read_power(base_path_of(this))
-        if power <= 0.0 and this.status.as_str().equal("Discharging"):
-            power = 0.0
-        this.power_w = power
         if power > 0.5 and this.energy_now > 0:
             let hours = this.energy_now / 1000000.0 / double<-power
             this.seconds_left = ulong<-(hours * 3600.0)

@@ -39,11 +39,8 @@ public function read_first_line(path: str) -> Option[string.String]:
             return Option[string.String].some(value = line)
 
 
-## True when a directory exists.  Kept separate so callers do not need fs.
-public function directory_exists(path: str) -> bool:
-    return fs.is_directory(path)
-
-
+## True when a file or directory exists.  Kept separate so callers do not need
+## `std.fs` for the common existence check.
 public function file_exists(path: str) -> bool:
     return fs.is_file(path)
 
