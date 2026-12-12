@@ -63,6 +63,16 @@ function test_chip_fill() -> void:
 
 
 @[test]
+function test_vram_fraction() -> void:
+    expect_eq(board.vram_fraction(0, 0), 0.0)
+    expect_eq(board.vram_fraction(0, 100), 0.0)
+    let quarter = board.vram_fraction(25, 100)
+    expect(quarter > 0.249 and quarter < 0.251)
+    expect_eq(board.vram_fraction(100, 100), 1.0)
+    expect_eq(board.vram_fraction(200, 100), 1.0)
+
+
+@[test]
 function test_dimm_chip_offsets() -> void:
     ## Packages are centered on the 5.36-long module: the first and last leave
     ## the same 0.085 margin at each end.

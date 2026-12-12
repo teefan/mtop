@@ -243,7 +243,7 @@ still passes.
 | `src/data/dimm.mt` | DIMM slots/modules from the udev DMI record; no root |
 | `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
 | `src/ui/board.mt` | The 3D mainboard scene, camera, packets, HUD, hover |
-| `tests/` | 10 files / 45 tests: parsers, DIMM inventory, drive classification, GPU telemetry, format, history, proc, theme, config, board math, real `/proc` |
+| `tests/` | 10 files / 46 tests: parsers, DIMM inventory, drive classification, GPU telemetry, format, history, proc, theme, config, board math, real `/proc` |
 | `design/mtop.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
@@ -309,7 +309,7 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 | Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
 | Release binary | 2.5 MB |
 | RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
-| Tests | 10 files, 45 tests, 0 failures |
+| Tests | 10 files, 46 tests, 0 failures |
 
 ## Status
 

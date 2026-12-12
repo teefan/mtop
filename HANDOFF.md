@@ -1,7 +1,7 @@
 # MTop handoff
 
 **Last touched:** 2026-12-12
-**State:** v0.1 working monitor, **45 tests green**, hidden-window tour and
+**State:** v0.1 working monitor, **46 tests green**, hidden-window tour and
 six-angle mainboard QA green.
 
 ## Read this first
@@ -39,12 +39,16 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
   per-SM or per-tensor-core counters on GeForce; tensor activity is not faked.
 - The GPU hover is two lines: SM/VRAM/temp/clock, then power/fan/encoder/
   decoder. A QA pass caught and fixed a `str_buffer` lifetime bug in it.
-- The eight VRAM packages are now raised blocks with a capacity ladder: the
-  top cap and side window fill from `mem_used / mem_total`, while the package
-  tint tracks memory-interface activity. The fill is an aggregate gauge; the
-  driver exposes no per-package VRAM counter.
-- A vertical tower fan sits east of the CPU socket. Its open frame, ring, and
-  blades keep the core heat map readable; speed follows CPU temperature.
+- The eight VRAM packages are now raised blocks with a capacity ladder: a
+  recessed top bar and side window fill from `mem_used / mem_total`, while the
+  package tint tracks memory-interface activity. The fill is an aggregate
+  gauge; the driver exposes no per-package VRAM counter.
+- A vertical tower fan sits east of the CPU socket with its axis along x, so
+  its frame is parallel to the socket side. Its open frame, ring, and blades
+  keep the core heat map readable; speed follows CPU temperature.
+- Coplanar detail layers (fan blade faces and spars, VRAM and DIMM windows,
+  fills, and level edges) were separated so consecutive visible frames no
+  longer z-fight.
 
 ### Storage: real drives with contents
 
@@ -94,7 +98,7 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 
 ### Tests and docs
 
-- 10 test files / **45 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
+- 10 test files / **46 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
   drive bus classification in `tests/parse_test.mt`; chip-fill math in
   `tests/board_test.mt`.
 - README, design docs, HANDOFF, screenshots and six-angle images refreshed.
@@ -117,7 +121,7 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
 - Latest clean UI-tour soaks: dashboard **6.24 ms**, mainboard **5.78 ms**.
-- Release gate: `./test.sh --full --release` → 10 files / 45 tests, `slow=0`.
+- Release gate: `./test.sh --full --release` → 10 files / 46 tests, `slow=0`.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
   release during the final soaks.
 

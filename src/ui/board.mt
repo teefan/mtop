@@ -209,6 +209,14 @@ public function chip_fill(used: float, index: int, chips: int) -> float:
     return clamp_float(units - float<-index, 0.0, 1.0)
 
 
+## Fraction of VRAM in use.  The driver reports aggregate used/total; there is
+## no per-package VRAM counter.
+public function vram_fraction(used: ulong, total: ulong) -> float:
+    if total == 0:
+        return 0.0
+    return clamp_float(float<-used / float<-total, 0.0, 1.0)
+
+
 ## Offset of memory package `index` from the module center along its length.
 ## Packages are centered on the PCB and share one pitch, so the first and last
 ## leave the same margin at each end of the module.
@@ -1044,7 +1052,7 @@ function draw_dimm_chip(
             chip_length,
             theme.mix(palette.panel_alt, palette.muted, 0.32),
         )
-        let window_x = x + float<-side * (face + 0.027)
+        let window_x = x + float<-side * (face + 0.029)
         rl.draw_cube(
             rl.Vector3(x = window_x, y = body_y, z = chip_z),
             0.006,
@@ -1057,7 +1065,7 @@ function draw_dimm_chip(
             let bottom = body_y - window_height / 2.0
             rl.draw_cube(
                 rl.Vector3(
-                    x = window_x + float<-side * 0.006,
+                    x = window_x + float<-side * 0.008,
                     y = bottom + fill_height / 2.0,
                     z = chip_z,
                 ),
@@ -1068,7 +1076,7 @@ function draw_dimm_chip(
             )
             rl.draw_cube(
                 rl.Vector3(
-                    x = window_x + float<-side * 0.008,
+                    x = window_x + float<-side * 0.018,
                     y = bottom + fill_height,
                     z = chip_z,
                 ),
@@ -1213,9 +1221,7 @@ function draw_gpu(
         )
     var vram_used = 0.0
     if snapshot.gpu.mem_total > 0:
-        vram_used = clamp_float(
-            float<-snapshot.gpu.mem_used / float<-snapshot.gpu.mem_total, 0.0, 1.0
-        )
+        vram_used = vram_fraction(snapshot.gpu.mem_used, snapshot.gpu.mem_total)
     let chip_base = theme.mix(
         palette.panel_alt, palette.mem_cached, 0.22 + 0.52 * mem_level
     )
@@ -1236,7 +1242,7 @@ function draw_gpu(
             0.30,
             chip_base,
         )
-        ## A dark window on the card-facing edge carries the capacity fill.
+        ## A dark window on the card-facing edge carries a secondary fill.
         ## The eight packages form one capacity ladder, like the DIMM packages:
         ## the driver exposes no per-package VRAM counter.
         let window_z = block_z + 0.155
@@ -1255,7 +1261,7 @@ function draw_gpu(
                 rl.Vector3(
                     x = x,
                     y = bottom + fill_height / 2.0,
-                    z = window_z + 0.006,
+                    z = window_z + 0.010,
                 ),
                 0.28,
                 fill_height,
@@ -1266,24 +1272,43 @@ function draw_gpu(
                 rl.Vector3(
                     x = x,
                     y = bottom + fill_height,
-                    z = window_z + 0.008,
+                    z = window_z + 0.024,
                 ),
                 0.30,
                 0.012,
                 0.012,
                 theme.mix(vram_color, palette.text, 0.35),
             )
-        ## The top cap is the coarse capacity ladder: used packages glow, free
-        ## ones stay near the activity tint, and the first partial package is
-        ## still visible at low usage.
-        let cap_color = theme.mix(chip_base, vram_color, 0.15 + 0.85 * fraction)
+        ## A recessed top window carries the clearest capacity bar: used
+        ## packages fill from the left, so low usage is still visible.
+        let cap_color = theme.mix(chip_base, palette.text, 0.08)
         rl.draw_cube(
-            rl.Vector3(x = x, y = block_y + 0.086, z = block_z),
+            rl.Vector3(x = x, y = block_y + 0.088, z = block_z),
             0.36,
             0.014,
             0.20,
             cap_color,
         )
+        rl.draw_cube(
+            rl.Vector3(x = x, y = block_y + 0.100, z = block_z),
+            0.32,
+            0.008,
+            0.16,
+            palette.bg,
+        )
+        let bar_length = 0.30 * fraction
+        if bar_length > 0.004:
+            rl.draw_cube(
+                rl.Vector3(
+                    x = x - 0.15 + bar_length / 2.0,
+                    y = block_y + 0.108,
+                    z = block_z,
+                ),
+                bar_length,
+                0.006,
+                0.14,
+                vram_color,
+            )
         chip += 1
 
     ## NVENC/NVDEC sit by the bracket; they are separate silicon from the SM
@@ -1952,8 +1977,8 @@ function draw_fans(
         palette.cpu_accent,
     )
     rl.draw_cube(
-        rl.Vector3(x = -1.62, y = BOARD_TOP + 0.44, z = CPU_Z),
-        0.40,
+        rl.Vector3(x = -1.325, y = BOARD_TOP + 0.44, z = CPU_Z),
+        0.95,
         0.08,
         0.12,
         theme.dimmed(palette.panel_alt, 235),
@@ -2020,24 +2045,35 @@ function draw_fan(
             y = hub.y,
             z = center.z + float<-(math.sin(next) * double<-radius * 0.92),
         )
+        let blade_tint = theme.dimmed(blade_color, 155)
+        let face_up = hub.y + 0.003
+        let face_down = hub.y - 0.003
         rl.draw_triangle_3d(
-            hub,
-            leading,
-            trailing,
-            theme.dimmed(blade_color, 155),
+            rl.Vector3(x = hub.x, y = face_up, z = hub.z),
+            rl.Vector3(x = leading.x, y = face_up, z = leading.z),
+            rl.Vector3(x = trailing.x, y = face_up, z = trailing.z),
+            blade_tint,
         )
         rl.draw_triangle_3d(
-            hub,
-            trailing,
-            leading,
-            theme.dimmed(blade_color, 155),
+            rl.Vector3(x = hub.x, y = face_down, z = hub.z),
+            rl.Vector3(x = trailing.x, y = face_down, z = trailing.z),
+            rl.Vector3(x = leading.x, y = face_down, z = leading.z),
+            blade_tint,
         )
-        rl.draw_cylinder_ex(hub, leading, 0.035, 0.015, 4, blade_color)
+        rl.draw_cylinder_ex(
+            rl.Vector3(x = hub.x, y = hub.y + 0.006, z = hub.z),
+            rl.Vector3(x = leading.x, y = hub.y + 0.006, z = leading.z),
+            0.035,
+            0.015,
+            4,
+            blade_color,
+        )
         blade += 1
 
 
-## A vertical (tower-style) fan.  The frame is open and the disc is wireframe,
-## so a CPU fan can sit behind the socket without hiding the core heat map.
+## A vertical (tower-style) fan with its axis along x, so the frame is parallel
+## to the CPU's east face.  The frame is open and the disc is wireframe, so the
+## core heat map stays readable.
 function draw_fan_vertical(
     palette: theme.Theme,
     center: rl.Vector3,
@@ -2045,50 +2081,29 @@ function draw_fan_vertical(
     phase: double,
     color: rl.Color,
 ) -> void:
-    let frame = theme.dimmed(palette.panel_alt, 235)
+    let frame = theme.dimmed(palette.border, 190)
     let edge = theme.dimmed(color, 130)
     let span = radius * 2.0 + 0.16
-    let rail = rl.Vector3(x = center.x, y = center.y, z = center.z)
-    rl.draw_cube(
-        rl.Vector3(x = rail.x, y = rail.y + radius + 0.05, z = rail.z),
-        span,
-        0.06,
+    ## A wireframe square in the y-z plane: no overlapping solid rails.
+    rl.draw_cube_wires(
+        rl.Vector3(x = center.x, y = center.y, z = center.z),
         0.10,
-        frame,
-    )
-    rl.draw_cube(
-        rl.Vector3(x = rail.x, y = rail.y - radius - 0.05, z = rail.z),
         span,
-        0.06,
-        0.10,
-        frame,
-    )
-    rl.draw_cube(
-        rl.Vector3(x = rail.x - radius - 0.05, y = rail.y, z = rail.z),
-        0.06,
         span,
-        0.10,
-        frame,
-    )
-    rl.draw_cube(
-        rl.Vector3(x = rail.x + radius + 0.05, y = rail.y, z = rail.z),
-        0.06,
-        span,
-        0.10,
         frame,
     )
     rl.draw_cylinder_wires_ex(
-        rl.Vector3(x = rail.x, y = rail.y, z = rail.z - 0.04),
-        rl.Vector3(x = rail.x, y = rail.y, z = rail.z + 0.04),
+        rl.Vector3(x = center.x - 0.04, y = center.y, z = center.z),
+        rl.Vector3(x = center.x + 0.04, y = center.y, z = center.z),
         radius,
         radius,
         24,
         edge,
     )
-    let hub = rl.Vector3(x = rail.x, y = rail.y, z = rail.z)
+    let hub = rl.Vector3(x = center.x, y = center.y, z = center.z)
     rl.draw_cylinder_ex(
-        rl.Vector3(x = rail.x, y = rail.y, z = rail.z - 0.06),
-        rl.Vector3(x = rail.x, y = rail.y, z = rail.z + 0.06),
+        rl.Vector3(x = center.x - 0.06, y = center.y, z = center.z),
+        rl.Vector3(x = center.x + 0.06, y = center.y, z = center.z),
         radius * 0.16,
         radius * 0.16,
         12,
@@ -2110,19 +2125,31 @@ function draw_fan_vertical(
             y = center.y + float<-(math.cos(next) * double<-radius * 0.92),
             z = center.z + float<-(math.sin(next) * double<-radius * 0.92),
         )
+        ## Two faces with a small x offset avoid coplanar depth fighting.
+        let front = center.x + 0.003
+        let back = center.x - 0.003
+        let blade_tint = theme.dimmed(blade_color, 155)
         rl.draw_triangle_3d(
-            hub,
-            leading,
-            trailing,
-            theme.dimmed(blade_color, 155),
+            rl.Vector3(x = front, y = hub.y, z = hub.z),
+            rl.Vector3(x = front, y = leading.y, z = leading.z),
+            rl.Vector3(x = front, y = trailing.y, z = trailing.z),
+            blade_tint,
         )
         rl.draw_triangle_3d(
-            hub,
-            trailing,
-            leading,
-            theme.dimmed(blade_color, 155),
+            rl.Vector3(x = back, y = hub.y, z = hub.z),
+            rl.Vector3(x = back, y = trailing.y, z = trailing.z),
+            rl.Vector3(x = back, y = leading.y, z = leading.z),
+            blade_tint,
         )
-        rl.draw_cylinder_ex(hub, leading, 0.035, 0.015, 4, blade_color)
+        ## The spar sits just off the blade plane.
+        rl.draw_cylinder_ex(
+            rl.Vector3(x = center.x + 0.006, y = hub.y, z = hub.z),
+            rl.Vector3(x = center.x + 0.006, y = leading.y, z = leading.z),
+            0.035,
+            0.015,
+            4,
+            blade_color,
+        )
         blade += 1
 
 
