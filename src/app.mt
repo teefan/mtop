@@ -371,10 +371,10 @@ extending App:
             this.gui_theme_name.release()
             this.gui_theme_name.assign(this.theme_name.as_str())
 
-        rl.draw_rectangle_gradient_v(
-            0, 0, frame.width, frame.height, this.palette.bg_top, this.palette.bg
-        )
         if this.view.mainboard:
+            ## `begin_drawing` does not clear depth.  The 2D dashboard never
+            ## needed it; the 3D board does, or it draws against last frame.
+            rl.clear_background(theme.color(4, 8, 6, 255))
             board.draw(
                 this.palette,
                 this.layout.scene,
@@ -386,6 +386,9 @@ extending App:
                 float<-frame.dt,
             )
         else:
+            rl.draw_rectangle_gradient_v(
+                0, 0, frame.width, frame.height, this.palette.bg_top, this.palette.bg
+            )
             cards.cpu_card(
                 this.palette,
                 this.layout.cpu,

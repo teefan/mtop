@@ -222,6 +222,13 @@ The HUD shows the same CPU/MEM/NET/DISK/GPU rows as the dashboard, the number
 of live packets, and a core-heat legend. The header, footer, theme, and options
 panel stay the same in both views.
 
+The mainboard path calls `rl.clear_background` before `begin_mode_3d`.
+`begin_drawing` does not clear the depth buffer, and a 2D gradient does not
+either: without the explicit clear the board draws against the previous frame's
+depth and large parts of it vanish in a real window. Hidden screenshots can mask
+this because their offscreen target starts with a fresh depth buffer, so visible
+X11 and Wayland captures are part of the QA evidence.
+
 ## 6. Interaction
 
 | Input | Action |

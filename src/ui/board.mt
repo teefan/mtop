@@ -242,9 +242,6 @@ public function draw(
     let camera = make_camera(state, screen_height)
     let hover = hover_at(camera, bounds)
 
-    rl.draw_rectangle(
-        0, 0, screen_width, screen_height, theme.color(4, 8, 6, 214)
-    )
     rl.begin_mode_3d(camera)
     draw_floor(palette)
     draw_board(palette)

@@ -119,6 +119,11 @@ real POSIX signals. Everything else is read-only.
 |---|---|---|
 | ![Back](docs/mainboard-back.png) | ![Top](docs/mainboard-top.png) | ![Low](docs/mainboard-low.png) |
 
+`docs/mainboard-visible.png` is a capture of a real visible Wayland window, not
+the hidden screenshot path. The 3D path clears depth explicitly: a 2D gradient
+does not clear the depth buffer, and hidden captures use a fresh offscreen
+target, so a stale-depth regression only shows up in a real window.
+
 ## Build and run
 
 ```bash

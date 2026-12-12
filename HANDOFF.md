@@ -56,6 +56,10 @@ Steady state on the development machine: **4.0–5.8 ms** per sample in release,
   the comfortable floor.
 - Layout rectangles can land on fractional pixels when the window divides
   unevenly; full pixel snapping is still a UI QA gap.
+- `begin_drawing` does not clear the depth buffer. The mainboard path must call
+  `clear_background` before `begin_mode_3d`; hidden screenshots use a fresh
+  offscreen target and can hide a stale-depth regression. Check a real window
+  (`./play.sh --release`) after 3D changes.
 - `design/feasibility.md` lists the open Milk Tea check, std, and lint findings.
 
 ## Next steps
