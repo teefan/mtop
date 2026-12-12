@@ -1,0 +1,5 @@
+/.mt-cache/
+/build/
+/dist/
+*.png
+!docs/*.png
