@@ -25,7 +25,7 @@ to call MTop a daily-driver replacement for btop.
 
 ```text
 $ ./scripts/check-toolchain.sh
-Milk Tea 0.30.1 toolchain OK
+Milk Tea 0.30.3 toolchain OK
 
 $ mtc check . -Werror        # zero warnings
 checked ...
@@ -116,7 +116,7 @@ allocation. That is the main reason the steady sample is 4.5–6.6 ms in release
 
 ## 5. Milk Tea findings
 
-Verified against the pinned **0.30.1** release on 2026-12-12. The gate runs
+Verified against the pinned **0.30.3** release on 2026-12-12. The gate runs
 `check -Werror`, `lint`, `format --check`, and `test`; `--full` adds a build and
 the hidden smoke. Both format and lint read `.mt-lint.yml`, so the 88-column
 house rule is enforced on both paths. None of the findings below blocked the
@@ -126,7 +126,7 @@ The findings themselves were first verified against 0.29.9 and are retained as
 the historical record. 0.30.0/0.30.1 tightened const-storage borrows and the C
 warning gate; MTop's only impact was `SYSTEM_FONTS.as_span()` in
 `src/ui/font.mt`, fixed by copying the constant to a local array before taking
-its span. The 0.30.1 gate is otherwise clean.
+its span. 0.30.2/0.30.3 tightened diagnostics only; the 0.30.3 gate is clean.
 
 ### 5.1 `#` is the interpolation marker, not a literal
 

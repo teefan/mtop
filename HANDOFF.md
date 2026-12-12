@@ -22,7 +22,7 @@ MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ./scripts/board-angles.sh /tmp/opencode/mtop-angles
 ```
 
-The pin is Milk Tea 0.30.1 at `~/.local/opt/mtc/0.30.1/bin/mtc`.
+The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ## What changed in this pass
 
@@ -96,11 +96,11 @@ The pin is Milk Tea 0.30.1 at `~/.local/opt/mtc/0.30.1/bin/mtc`.
 - `net_path` and `disk_path` follow the same routes; `tests/board_test.mt`
   checks every packet path is orthogonal.
 
-### Toolchain 0.30.1 and cleanup
+### Toolchain 0.30.3 and cleanup
 
-- Pin moved to 0.30.1 (`55c9bed0`). The only compiler-required change is in
-  `src/ui/font.mt`: copy `SYSTEM_FONTS` to a local array before `as_span()`,
-  because 0.30.0 rejects mutable borrows of constants.
+- Pin moved to 0.30.3 (`efe64404`). 0.30.0's const-storage rule already
+  required the `SYSTEM_FONTS` copy in `src/ui/font.mt`; 0.30.2 and 0.30.3 are
+  diagnostic-only and needed no code change.
 - Removed dead `take_process`, unused guest counters, unused `Layout` fields
   and `Metrics.content`, and three unused imports.
 - Shared `dimm_layout`, `overlay_panel`, `format_scaled`, and the theme name
