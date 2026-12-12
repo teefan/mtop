@@ -13,6 +13,12 @@ memory and swap, network up/down, disk capacity and I/O, and a sortable process
 table with a live inspector. The bar at the top is the machine, not the
 terminal.*
 
+![MTop 3D mainboard](docs/mainboard.png)
+
+*The 3D mainboard (`M`): a wireframe CPU package with one hot die per core,
+DIMM bars that fill with memory, a PCIe card with live fans, M.2 sticks, and
+packets flowing along the network and storage traces.*
+
 ## Why another monitor?
 
 btop is excellent, but it is a terminal program: braille cells, a fixed cell
@@ -24,6 +30,8 @@ budget on things a terminal cannot do:
 - actual typography (Inter at five sizes), not a 10-pixel bitmap;
 - click-to-sort column headers, exact row hit-testing, wheel scrolling;
 - an always-visible process inspector with TERM/KILL/STOP/CONT buttons;
+- **a virtual 3D mainboard** with a live core heat map, filling DIMMs, spinning
+  fans, and packets moving along the network and storage traces;
 - **drop-in btop `.theme` import**;
 - a native options panel and a 60-second config.
 
@@ -42,6 +50,10 @@ report is in [`design/feasibility.md`](design/feasibility.md).
   live filter; tree view with collapsible nodes; pause; inspector with parent,
   nice, start time, RSS/VSZ, disk I/O, executable, and signals.
 - **GPU** — NVIDIA via a one-second `nvidia-smi` stream; AMD via sysfs.
+- **3D mainboard** — a virtual board built from Raylib primitives: wireframe
+  CPU package with one heat-colored die per core, four filling DIMM bars,
+  GPU with spinning fans, M.2 sticks, chipset fan, and animated network/storage
+  packets. Drag to orbit, wheel to zoom, hover a component for live details.
 - **Battery** — percentage, charge state, and time remaining in the header pill.
 - **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
   standard directories.
@@ -67,6 +79,11 @@ report is in [`design/feasibility.md`](design/feasibility.md).
 | `Space` | Pause or resume the process list |
 | `K` | Signal menu for the selected PID |
 | `N` | Next network interface |
+| `M` | Toggle the 3D mainboard |
+| Drag (3D) | Orbit the mainboard |
+| Wheel (3D) | Zoom the mainboard |
+| `V` / `A` | Reset the 3D camera / toggle auto-orbit |
+| Arrows (3D) | Nudge the camera |
 | `F1` | Help |
 | `O` / `F2` | Options |
 | `Q` | Quit |
@@ -75,6 +92,10 @@ The inspector's **TERM / KILL / STOP / CONT** buttons and the signal menu send
 real POSIX signals. Everything else is read-only.
 
 ## Screens
+
+| Mainboard |
+|---|
+| ![Mainboard](docs/mainboard.png) |
 
 | Help | Options |
 |---|---|
@@ -189,7 +210,8 @@ That is why the steady-state sample is 4–9 ms with ~600 processes.
 | `src/c/linux.mt` | The entire raw Linux ABI surface |
 | `src/data/` | `/proc` and `/sys` parsers, per-domain state, the snapshot |
 | `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
-| `tests/` | 7 files / 33 tests: parsers, format, history, proc, theme, config, real `/proc` |
+| `src/ui/board.mt` | The 3D mainboard scene, camera, packets, HUD, hover |
+| `tests/` | 8 files / 35 tests: parsers, format, history, proc, theme, config, board math, real `/proc` |
 | `design/mtop.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
@@ -219,7 +241,7 @@ Search order:
 The built-in **mtop** theme is always present. Theme selection is persisted in
 `~/.config/mtop/mtop.conf`; unknown keys are preserved on save. The options
 panel (`O`) changes the theme, sample interval, history window, tree, inspector,
-and pause state live.
+mainboard, and pause state live.
 
 ## Tests and UI tour
 
@@ -230,14 +252,14 @@ mtc test tests
 MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ```
 
-Seven test files cover synthetic `/proc` fixtures, number formatting, history
+Eight test files cover synthetic `/proc` fixtures, number formatting, history
 ring behaviour, sorting/filtering/tree rows, btop theme parsing, config round
-trips, and a real two-sample `/proc` integration run.
+trips, 3D packet/path math, and a real two-sample `/proc` integration run.
 
-The UI tour is hidden-window only. It captures main, help, options, signal,
-filter, and tree screens; then runs a 1,800-frame soak and fails if a
-steady-state sample exceeds the 40 ms budget. `MTOP_DOCS=1` refreshes the images
-under `docs/`.
+The UI tour is hidden-window only. It captures main, mainboard, help, options,
+signal, filter, and tree screens; then runs a 1,800-frame dashboard soak and a
+1,800-frame 3D soak, failing if a steady-state sample exceeds the 40 ms budget.
+`MTOP_DOCS=1` refreshes the images under `docs/`.
 
 ## Measured
 
@@ -247,10 +269,10 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 |---|---|
 | Steady-state sample, ~580 processes | **4.0–5.8 ms** |
 | First sample (identity pass) | 17–24 ms |
-| Hidden frame rate | 400–600 fps |
-| Release binary | 2.0 MB |
+| Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
+| Release binary | 2.5 MB |
 | RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
-| Tests | 7 files, 33 tests, 0 failures |
+| Tests | 8 files, 35 tests, 0 failures |
 
 ## Status
 
@@ -259,6 +281,7 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [x] Network graphs + totals + interface cycling
 - [x] Disks + per-mount I/O
 - [x] Process table, sort, filter, tree, inspector, signals, pause
+- [x] 3D mainboard: core heat, DIMM fill, fans, network/disk packets, hover
 - [x] Battery + NVIDIA streaming + AMD sysfs
 - [x] btop theme import, options panel, config
 - [x] Hidden-window tour, screenshots, soak

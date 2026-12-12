@@ -13,6 +13,7 @@ public struct Layout:
     network: rl.Rectangle
     disks: rl.Rectangle
     processes: rl.Rectangle
+    scene: rl.Rectangle
 
 
 public function compute(width: int, height: int) -> Layout:
@@ -25,6 +26,7 @@ public function compute(width: int, height: int) -> Layout:
     let content_height = content_bottom - content_top
     let content_width = width - margin * 2.0
     let compact = width < 1280 or height < 780
+    let scene = rect(margin, content_top, content_width, content_height)
 
     if compact:
         ## Two columns: CPU/MEM on the left, NET/DISK on the right, processes
@@ -65,6 +67,7 @@ public function compute(width: int, height: int) -> Layout:
                 content_width,
                 proc_h,
             ),
+            scene = scene,
         )
 
     let top_h = content_height * 0.34
@@ -98,6 +101,7 @@ public function compute(width: int, height: int) -> Layout:
             content_width,
             proc_h,
         ),
+        scene = scene,
     )
 
 

@@ -14,6 +14,7 @@ function test_defaults() -> void:
     expect_eq(settings.interval_ms, 1000)
     expect_eq(settings.graph_seconds, 60)
     expect(settings.proc_reverse)
+    expect(not settings.mainboard)
 
 
 @[test]
@@ -29,6 +30,7 @@ function test_parse() -> void:
         + "proc_sort=memory\n"
         + "proc_reverse=false\n"
         + "show_details=false\n"
+        + "mainboard=true\n"
         + "future_key=kept\n",
     )
     expect_eq(settings.theme.as_str(), "nord")
@@ -38,6 +40,7 @@ function test_parse() -> void:
     expect_eq(settings.proc_sort.as_str(), "memory")
     expect(not settings.proc_reverse)
     expect(not settings.show_details)
+    expect(settings.mainboard)
 
 
 @[test]
@@ -68,6 +71,7 @@ function test_round_trip_keeps_unknown() -> void:
     settings.theme.release()
     settings.theme.assign("gruvbox")
     settings.interval_ms = 750
+    settings.mainboard = true
     settings.save(file.as_str())
 
     match fs.read_text(file.as_str()):
@@ -77,6 +81,7 @@ function test_round_trip_keeps_unknown() -> void:
             expect(parse.find(text.as_str(), "future_key=kept").is_some())
             expect(parse.find(text.as_str(), "theme=gruvbox").is_some())
             expect(parse.find(text.as_str(), "interval_ms=750").is_some())
+            expect(parse.find(text.as_str(), "mainboard=true").is_some())
         Result.failure as failure:
             var error = failure.error
             defer: error.release()
@@ -87,4 +92,5 @@ function test_round_trip_keeps_unknown() -> void:
     reloaded.load(file.as_str())
     expect_eq(reloaded.theme.as_str(), "gruvbox")
     expect_eq(reloaded.interval_ms, 750)
+    expect(reloaded.mainboard)
     let _ = fs.remove(file.as_str())

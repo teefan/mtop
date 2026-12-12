@@ -151,11 +151,14 @@ function main(args: span[str]) -> int:
         rl.set_config_flags(
             rl.ConfigFlags.FLAG_WINDOW_RESIZABLE
             | rl.ConfigFlags.FLAG_WINDOW_HIDDEN
-            | rl.ConfigFlags.FLAG_VSYNC_HINT,
+            | rl.ConfigFlags.FLAG_VSYNC_HINT
+            | rl.ConfigFlags.FLAG_MSAA_4X_HINT,
         )
     else:
         rl.set_config_flags(
-            rl.ConfigFlags.FLAG_WINDOW_RESIZABLE | rl.ConfigFlags.FLAG_VSYNC_HINT
+            rl.ConfigFlags.FLAG_WINDOW_RESIZABLE
+            | rl.ConfigFlags.FLAG_VSYNC_HINT
+            | rl.ConfigFlags.FLAG_MSAA_4X_HINT,
         )
     rl.set_trace_log_level(int<-rl.TraceLogLevel.LOG_WARNING)
 

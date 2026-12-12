@@ -17,7 +17,7 @@ to call MTop a daily-driver replacement for btop.
 | Study Veil / Silent Contact / Pearl | Read their source, gates, design docs, dogfooding notes, and the `mt-lang` review |
 | Study btop source | Read `btop_shared.hpp`, `linux/btop_collect.cpp`, `btop_draw.cpp`, `btop_input.cpp`, themes, and the feature docs |
 | Design MTop | `design/mtop.md`: parity matrix, architecture, visuals, data sources, testing, risks |
-| Build MTop in Milk Tea + Raylib + Raygui | `src/` is 33 files, no hand-written C; `mtc build` emits the C |
+| Build MTop in Milk Tea + Raylib + Raygui | `src/` is 27 files, no hand-written C; `mtc build` emits the C |
 | Linux only | Linux ABI bridge only |
 | Report feasibility | This document |
 
@@ -29,21 +29,25 @@ Milk Tea 0.29.9 toolchain OK
 
 $ mtc check . -Werror        # zero warnings
 checked ...
-$ mtc lint src tests         # clean 33 file(s)
+$ mtc lint src tests         # clean 35 file(s)
 $ mtc format src tests --check
-all 33 file(s) already formatted
+all 35 file(s) already formatted
 $ mtc test tests
-7 test file(s), 0 failed
+8 test file(s), 0 failed
 
 $ mtc build . --profile release
-built . -> build/mtop-release      # 2.0 MB binary
+built . -> build/mtop-release      # 2.5 MB binary
 
 $ MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
 mtop smoke frames=1800 samples=31 procs=580 first_ms=17.55 sample_ms=4.21 slow=0 theme=mtop
+
+$ MT_MTOP_UI_MAINBOARD=1 MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
+mtop smoke frames=1800 samples=31 procs=580 first_ms=18.01 sample_ms=4.45 slow=0 theme=mtop
 ```
 
-The hidden-window tour captures main, help, options, signal, filter, and tree
-screens, then runs the 1,800-frame soak. The screenshots are in `docs/`.
+The hidden-window tour captures main, mainboard, help, options, signal, filter,
+and tree screens, then runs a dashboard soak and a 3D mainboard soak. The
+screenshots are in `docs/`.
 
 ## 3. btop parity
 
@@ -78,6 +82,7 @@ with a known gap; **Deferred** = not in v0.1.
 | Battery | Yes | `/sys/class/power_supply` |
 | NVIDIA GPU | Yes | Streamed `nvidia-smi -lms 1000`, no per-sample hitch |
 | AMD GPU | Partial | sysfs path implemented, not verified on AMD hardware |
+| 3D mainboard | Yes (MTop-only) | Core heat, DIMM fill, fans, network/disk packets, hover |
 | Presets | Deferred | Not in v0.1 |
 | Logging / update check | Deferred | Deliberately out of scope |
 | Mouse drag column resize | Deferred | Not in v0.1 |
@@ -91,9 +96,9 @@ Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~580 processes:
 | First sample (identity pass) | 17–24 ms |
 | Steady-state sample, debug | 8.3–9.5 ms |
 | Steady-state sample, release | **4.0–5.8 ms** |
-| Frame rate, hidden | 400–600 fps |
+| Frame rate, hidden | 400–600 fps dashboard, 160–670 fps mainboard |
 | Visible 1600×1000 frame | 60 fps target, no observed drops in the tour |
-| Release binary | 2.0 MB |
+| Release binary | 2.5 MB |
 | RSS | ~285–300 MB |
 | btop / Veil comparison | Veil (Raylib + libuv + Mesa) measured **289 MB** RSS on the same machine |
 
@@ -256,7 +261,9 @@ machine and one laptop for QA. The core monitor is already usable today.
 MTop is not a prototype that might become a monitor. It is a working monitor:
 it reads the same Linux interfaces btop reads, renders at 60 fps in a real
 window, controls processes, imports btop themes, and its steady-state sampling
-is faster than the original design budget.
+is faster than the original design budget. It also goes beyond btop's terminal
+parity with the 3D mainboard: a live, orbitable board where CPU cores, DIMM
+fill, GPU fans, and network/disk packets are the visualization.
 
 The feasibility risk is low. The remaining gaps are feature breadth and hardware
 coverage, not architecture. The one genuine compiler-level annoyance is the

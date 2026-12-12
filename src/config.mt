@@ -27,6 +27,7 @@ public struct Config:
     proc_reverse: bool
     proc_paused: bool
     show_details: bool
+    mainboard: bool
     entries: vec.Vec[Entry]
 
 
@@ -41,6 +42,7 @@ extending Config:
             proc_reverse = true,
             proc_paused = false,
             show_details = true,
+            mainboard = false,
             entries = vec.Vec[Entry].create(),
         )
 
@@ -119,6 +121,8 @@ extending Config:
             this.proc_paused = parse_bool(value, false)
         else if key.equal("show_details"):
             this.show_details = parse_bool(value, true)
+        else if key.equal("mainboard"):
+            this.mainboard = parse_bool(value, false)
 
     ## Write the current settings back.  Every known key is updated in place;
     ## a missing key is appended.  Comments and unknown keys keep their order.
@@ -135,6 +139,7 @@ extending Config:
         this.set_entry("proc_reverse", bool_text(this.proc_reverse))
         this.set_entry("proc_paused", bool_text(this.proc_paused))
         this.set_entry("show_details", bool_text(this.show_details))
+        this.set_entry("mainboard", bool_text(this.mainboard))
 
         var output = string.String.with_capacity(512)
         defer: output.release()

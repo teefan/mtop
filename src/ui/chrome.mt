@@ -194,7 +194,7 @@ public function footer(
     else:
         font.draw(
             font.TextSize.xs,
-            theme_name,
+            if state.mainboard: "mainboard" else: theme_name,
             bounds.x + bounds.width / 2.0 - 30.0,
             bounds.y + 2.0,
             palette.dim,
@@ -202,6 +202,13 @@ public function footer(
 
     ## Right-side shortcuts, laid out from the right edge.
     var right = bounds.x + bounds.width
+    right = footer_hint(
+        palette,
+        right,
+        bounds.y,
+        "M",
+        if state.mainboard: "dashboard" else: "mainboard",
+    )
     right = footer_hint(palette, right, bounds.y, "Q", "quit")
     right = footer_hint(palette, right, bounds.y, "O", "options")
     let _ = footer_hint(palette, right, bounds.y, "F1", "help")
@@ -274,6 +281,12 @@ public function help_overlay(
     ry += 24.0
     help_line(palette, right_x, ry, "O / F2", "options")
     ry += 21.0
+    help_line(palette, right_x, ry, "M", "3D mainboard")
+    ry += 21.0
+    help_line(palette, right_x, ry, "V / A", "reset / auto-orbit 3D")
+    ry += 21.0
+    help_line(palette, right_x, ry, "Arrows", "nudge 3D camera")
+    ry += 21.0
     help_line(palette, right_x, ry, "N", "next network interface")
     ry += 21.0
     help_line(palette, right_x, ry, "Q", "quit")
@@ -286,6 +299,10 @@ public function help_overlay(
     help_line(palette, right_x, ry, "Click header", "sort by column")
     ry += 21.0
     help_line(palette, right_x, ry, "Wheel", "scroll the table")
+    ry += 21.0
+    help_line(palette, right_x, ry, "Drag (3D)", "orbit the mainboard")
+    ry += 21.0
+    help_line(palette, right_x, ry, "Wheel (3D)", "zoom the mainboard")
     ry += 21.0
     help_line(palette, right_x, ry, "Click arrow", "collapse a tree node")
     ry += 28.0

@@ -40,6 +40,7 @@ shot() {
 
 echo "mtop ui tour:"
 shot main env
+shot mainboard env MT_MTOP_UI_MAINBOARD=1
 shot help env MT_MTOP_UI_OVERLAY=help
 shot options env MT_MTOP_UI_OVERLAY=options
 shot signal env MT_MTOP_UI_OVERLAY=signal
@@ -55,9 +56,19 @@ grep -q "slow=0" "$OUT/soak.log" || {
 }
 grep "mtop smoke" "$OUT/soak.log"
 
+echo "mtop mainboard soak:"
+env MT_MTOP_SMOKE_FRAMES=1800 MT_MTOP_UI_MAINBOARD=1 "$BIN" >"$OUT/soak-3d.log" 2>&1
+grep -q "slow=0" "$OUT/soak-3d.log" || {
+    cat "$OUT/soak-3d.log" >&2
+    echo "ui-tour: 3D soak exceeded the sample budget" >&2
+    exit 1
+}
+grep "mtop smoke" "$OUT/soak-3d.log"
+
 if [ "$DOCS" = "1" ]; then
     mkdir -p "$ROOT/docs"
     cp "$OUT/main.png" "$ROOT/docs/mtop.png"
+    cp "$OUT/mainboard.png" "$ROOT/docs/mainboard.png"
     cp "$OUT/help.png" "$ROOT/docs/help.png"
     cp "$OUT/options.png" "$ROOT/docs/options.png"
     cp "$OUT/signal.png" "$ROOT/docs/signal.png"

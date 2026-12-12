@@ -1,8 +1,9 @@
 # MTop handoff
 
 **Last touched:** 2026-12-12
-**State:** v0.1 working monitor, 33 tests green, hidden-window tour green. Dead
-code removed, docs synced, and the Milk Tea 0.29.9 audit findings recorded.
+**State:** v0.1 working monitor, 35 tests green, hidden-window tour green.
+Dashboard + 3D mainboard, dead code removed, docs synced, and the Milk Tea
+0.29.9 audit findings recorded.
 
 ## Read this first
 
@@ -17,6 +18,7 @@ code removed, docs synced, and the Milk Tea 0.29.9 audit findings recorded.
 ./scripts/check-toolchain.sh
 ./play.sh --release
 MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
+MT_MTOP_UI_MAINBOARD=1 MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
 MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ```
 
@@ -27,7 +29,13 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 CPU (total/per-core/frequency/temp/load), memory/swap, network rates and
 history, disk capacity/I/O, process table with sort/filter/tree/pause, inspector
 with signals, header battery/GPU pills, btop theme import, options panel, config
-persistence, hidden smoke, screenshots, 1,800-frame soak.
+persistence, hidden smoke, screenshots, 1,800-frame dashboard + 3D soaks.
+
+The 3D mainboard (`M`) shows a wireframe CPU package with one heat-colored die
+per core, four filling DIMM bars, a GPU with spinning fans, M.2/SATA storage,
+VRM/power connectors, and network/storage packets. Drag orbits, wheel zooms,
+`V` resets, `A` toggles auto-orbit, arrows nudge, and hovering a component
+shows a live tooltip.
 
 Steady state on the development machine: **4.0–5.8 ms** per sample in release,
 ~9 ms in debug, ~580 processes. First sample 17–24 ms (identity pass).

@@ -46,6 +46,7 @@ resize.
 | Config persistence | Yes | `~/.config/mtop/mtop.conf` |
 | Battery meter | Yes | header pill: percent, charge state, time left |
 | GPU card (optional) | Yes | NVIDIA streamed `nvidia-smi`; AMD sysfs |
+| 3D mainboard | Yes | MTop-only: core heat, DIMM fill, fans, live packets |
 | Presets | Deferred | one clean default layout first |
 | Logs/update check | Out of scope | not a monitor decision |
 
@@ -87,6 +88,7 @@ Layers:
 | Sampling | `data/sample.mt`, `data/proc.mt` | owns PIDs and histories; no drawing |
 | Model | `app.mt`, `config.mt`, `history.mt` | input edges, selection, settings |
 | UI | `ui/*.mt` | immutable snapshot in, pixels out |
+| 3D | `ui/board.mt` | snapshot in, Raylib 3D primitives out; no `/proc` |
 | Shell | `main.mt` | CLI, window flags, exit |
 
 A UI module never reads `/proc`. A parser never opens a window.
@@ -154,7 +156,8 @@ line. This matches btop's method and is independent of sample interval.
 At narrow widths the grid collapses: CPU and memory stack on the left, network
 and disks on the right, and the process table spans the bottom. The inspector
 hides when the table cannot keep 720 px. The minimum window is 1100×700;
-1280×800 is the comfortable floor.
+1280×800 is the comfortable floor. `M` replaces this grid with the 3D mainboard
+described in §5.4.
 
 ### 5.2 Materials
 
@@ -177,6 +180,44 @@ hides when the table cannot keep 720 px. The minimum window is 1100×700;
 - One accent per card, used for the title and the leading graph edge, so the eye
   can navigate the grid.
 
+### 5.4 3D mainboard
+
+`M` swaps the dashboard for a virtual motherboard drawn with Raylib 3D
+primitives. The board is an X-ray, not a photograph: it keeps the same theme
+palette and the same snapshot, and every data-driven part has a physical
+meaning.
+
+- **CPU** — a dark socket and substrate under a wireframe package. One box per
+  logical core sits in a 4×4 (up to 6×6/8×8) grid; the die color is
+  `theme.heat(percent)` and hot cores get a translucent halo. The glass lid is
+  wireframe only so the heat map is readable from every angle.
+- **Memory** — four DIMMs. The lower part of each stick is a fill band whose
+  height is `used / total`; the top face uses the memory accent. A keying notch,
+  gold contact edge, and dark heat spreader make it read as hardware.
+- **GPU** — a PCIe card with two spinning fans whose speed follows utilization,
+  a heat-colored edge strip, VRAM chips, and a glowing shroud. An empty machine
+  shows the bare slot.
+- **Storage** — two M.2 sticks, a SATA bank, and activity LEDs. Disk read/write
+  rates spawn packets along the M.2 → PCH → CPU trace.
+- **Network** — an RJ45 cage, link LEDs, and the NIC. Download packets run from
+  the port toward the CPU; upload packets run the other way.
+- **Board details** — VRM heatsinks, 24-pin ATX, 8-pin EPS, chipset fan, CMOS
+  cell, audio island, SATA/front-panel headers, mounting holes, silkscreen, and
+  a floor grid.
+- **Motion** — CPU dies breathe with load, DIMM fills pulse, GPU/chipset fans
+  spin, and packet orbs carry a short spark and trail. Packets are drawn over
+  the components (depth test disabled) so a busy trace never disappears behind
+  a DIMM.
+- **Camera** — drag to orbit, wheel to zoom, arrow keys to nudge, `V` to reset,
+  `A` to toggle a slow auto-orbit. The camera distance scales with window
+  height so 1100×700 still frames the whole board.
+- **Hover** — a ray-box test over the CPU, DIMMs, GPU, PCH, M.2, and LAN draws a
+  highlight and a live tooltip.
+
+The HUD shows the same CPU/MEM/NET/DISK/GPU rows as the dashboard, the number
+of live packets, and a core-heat legend. The header, footer, theme, and options
+panel stay the same in both views.
+
 ## 6. Interaction
 
 | Input | Action |
@@ -195,6 +236,11 @@ hides when the table cannot keep 720 px. The minimum window is 1100×700;
 | `Esc` | Close the overlay, or clear/focus-out the filter |
 | `K` | Open signal menu for selected PID |
 | `N` | Cycle network interface |
+| `M` | Toggle the 3D mainboard |
+| Drag (3D) | Orbit the board |
+| Wheel (3D) | Zoom the board |
+| `V` / `A` | Reset camera / toggle auto-orbit |
+| Arrows (3D) | Nudge the camera |
 | `F1` | Help |
 | `O` / `F2` | Options |
 | `Q` | Quit |
@@ -232,6 +278,7 @@ proc_sort=cpu
 proc_reverse=false
 proc_paused=false
 show_details=true
+mainboard=false
 ```
 
 Unknown keys are preserved on save so a newer build does not erase settings.
@@ -241,6 +288,7 @@ Unknown keys are preserved on save so a newer build does not erase settings.
 | Budget | Target |
 |---|---|
 | Frame | ≤ 2 ms CPU at 1600×1000, 60 fps |
+| 3D frame | ≥ 60 fps at 1600×1000 with the full board |
 | Sample | ≤ 12 ms with 400 processes |
 | Memory | app delta small; Raylib/Mesa baseline dominates RSS |
 | Binary | ≤ 12 MB debug, ≤ 4 MB release |
@@ -259,8 +307,10 @@ parser that hides the stall.
 - `tests/config_test.mt` — defaults, unknown-key preservation, round trip.
 - `tests/history_test.mt` — ring-buffer ordering and min/max.
 - `tests/proc_test.mt` — CPU% math, sorting, tree flattening, filter match.
+- `tests/board_test.mt` — packet rate levels and path interpolation.
 - `tests/integration_test.mt` — a real two-sample `/proc` run.
-- `scripts/ui-tour.sh` — hidden-window screenshots and a 1,800-frame soak.
+- `scripts/ui-tour.sh` — hidden-window screenshots, a dashboard soak, and a 3D
+  mainboard soak.
 - The smoke line is machine-readable:
 
 ```
@@ -305,6 +355,7 @@ check in v0.1. Those are not monitor decisions; the parity table is explicit.
 - [x] Fixed-history model and sampling loop
 - [x] UI shell, cards, graphs, process table, inspector
 - [x] Filter, sort, tree, pause, signals, help, options
+- [x] 3D mainboard: core heat, DIMM fill, fans, packets, hover
 - [x] btop theme import and config persistence
 - [x] Hidden-window screenshots and soak
 - [x] Feasibility report

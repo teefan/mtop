@@ -23,6 +23,7 @@ public struct State:
     filter_focus: bool
     tree: bool
     paused: bool
+    mainboard: bool
     sort: procs.ProcSort
     reverse: bool
     show_details: bool
@@ -47,6 +48,7 @@ extending State:
             filter_focus = false,
             tree = false,
             paused = false,
+            mainboard = false,
             sort = procs.ProcSort.cpu,
             reverse = true,
             show_details = true,

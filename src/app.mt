@@ -9,10 +9,12 @@ import std.input as inp
 import std.libc as libc
 import std.raygui as gui
 import std.raylib as rl
+import std.rlgl as rlgl
 import std.stdio as io
 import std.str as text
 import std.string as string
 import sys
+import ui.board as board
 import ui.cards as cards
 import ui.chrome as chrome
 import ui.draw as draw
@@ -37,6 +39,7 @@ public struct App:
     palette: theme.Theme
     theme_name: string.String
     layout: layout.Layout
+    board_state: board.State
     clock: double
     last_sample_clock: double
     sample_interval: double
@@ -70,6 +73,7 @@ extending App:
             palette = themes.theme_for(initial_theme),
             theme_name = string.String.from_str(initial_theme),
             layout = layout.compute(WINDOW_W, WINDOW_H),
+            board_state = board.State.create(),
             clock = 0.0,
             last_sample_clock = -1000.0,
             sample_interval = settings.interval_ms / 1000.0,
@@ -91,6 +95,7 @@ extending App:
         app.view.tree = settings.proc_tree
         app.view.paused = settings.proc_paused
         app.view.show_details = settings.show_details
+        app.view.mainboard = settings.mainboard
         app.view.sort = sort_from(settings.proc_sort.as_str())
         app.view.reverse = settings.proc_reverse
         match env.get("MT_MTOP_UI_OVERLAY"):
@@ -112,6 +117,12 @@ extending App:
             Option.some as value:
                 if value.value.equal("1"):
                     app.view.tree = true
+            Option.none:
+                pass
+        match env.get("MT_MTOP_UI_MAINBOARD"):
+            Option.some as value:
+                if value.value.equal("1"):
+                    app.view.mainboard = true
             Option.none:
                 pass
         return app
@@ -227,6 +238,34 @@ extending App:
         if input.just_pressed(rl.KeyboardKey.KEY_Q):
             sapp.request_exit()
             return
+        if input.just_pressed(rl.KeyboardKey.KEY_M):
+            this.view.mainboard = not this.view.mainboard
+            this.view.filter_editing = false
+            this.board_state.idle = 0.0
+            return
+        if this.view.mainboard:
+            if input.just_pressed(rl.KeyboardKey.KEY_N):
+                this.snapshot.network.next_interface()
+            if input.just_pressed(rl.KeyboardKey.KEY_V):
+                this.board_state.reset_view()
+            if input.just_pressed(rl.KeyboardKey.KEY_A):
+                this.board_state.auto_orbit = not this.board_state.auto_orbit
+                this.board_state.idle = 0.0
+            if input.just_pressed(rl.KeyboardKey.KEY_LEFT):
+                this.board_state.yaw -= 0.08
+                this.board_state.idle = 0.0
+            else if input.just_pressed(rl.KeyboardKey.KEY_RIGHT):
+                this.board_state.yaw += 0.08
+                this.board_state.idle = 0.0
+            if input.just_pressed(rl.KeyboardKey.KEY_UP):
+                this.board_state.pitch += 0.06
+                this.board_state.idle = 0.0
+            else if input.just_pressed(rl.KeyboardKey.KEY_DOWN):
+                this.board_state.pitch -= 0.06
+                this.board_state.idle = 0.0
+            this.board_state.pitch = clamp_board_pitch(this.board_state.pitch)
+            this.handle_board_mouse()
+            return
         var filter_pressed = input.just_pressed(rl.KeyboardKey.KEY_SLASH)
         if input.just_pressed(rl.KeyboardKey.KEY_F):
             filter_pressed = true
@@ -274,6 +313,24 @@ extending App:
             this.view.select_index(int<-this.view.rows.len() - 1, visible)
             this.view.refresh_details(ref_of(this.snapshot))
 
+    editable function handle_board_mouse() -> void:
+        let mouse = rl.get_mouse_position()
+        if not point_in(this.layout.scene, mouse):
+            return
+        if rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_LEFT):
+            let delta = rl.get_mouse_delta()
+            if delta.x != 0.0 or delta.y != 0.0:
+                this.board_state.yaw -= delta.x * 0.006
+                this.board_state.pitch = clamp_board_pitch(
+                    this.board_state.pitch + delta.y * 0.005
+                )
+                this.board_state.idle = 0.0
+        let wheel = rl.get_mouse_wheel_move()
+        if wheel != 0.0:
+            this.board_state.distance = clamp_board_distance(
+                this.board_state.distance - wheel * 2.5
+            )
+
     editable function consume_pending_signal() -> void:
         if this.view.pending_signal < 0:
             return
@@ -310,30 +367,46 @@ extending App:
         rl.draw_rectangle_gradient_v(
             0, 0, frame.width, frame.height, this.palette.bg_top, this.palette.bg
         )
+        if this.view.mainboard:
+            board.draw(
+                this.palette,
+                this.layout.scene,
+                frame.width,
+                frame.height,
+                ref_of(this.snapshot),
+                ref_of(this.board_state),
+                this.clock,
+                float<-frame.dt,
+            )
+        else:
+            cards.cpu_card(
+                this.palette,
+                this.layout.cpu,
+                ref_of(this.snapshot),
+                this.config.graph_seconds,
+            )
+            cards.memory_card(
+                this.palette, this.layout.memory, ref_of(this.snapshot)
+            )
+            cards.network_card(
+                this.palette,
+                this.layout.network,
+                ref_of(this.snapshot),
+                this.config.graph_seconds,
+            )
+            cards.disk_card(
+                this.palette, this.layout.disks, ref_of(this.snapshot)
+            )
+            procs_ui.draw(
+                this.palette,
+                this.layout.processes,
+                ref_of(this.snapshot),
+                ref_of(this.view),
+            )
         chrome.header(
             this.palette,
             this.layout.header,
             ref_of(this.snapshot),
-        )
-        cards.cpu_card(
-            this.palette,
-            this.layout.cpu,
-            ref_of(this.snapshot),
-            this.config.graph_seconds,
-        )
-        cards.memory_card(this.palette, this.layout.memory, ref_of(this.snapshot))
-        cards.network_card(
-            this.palette,
-            this.layout.network,
-            ref_of(this.snapshot),
-            this.config.graph_seconds,
-        )
-        cards.disk_card(this.palette, this.layout.disks, ref_of(this.snapshot))
-        procs_ui.draw(
-            this.palette,
-            this.layout.processes,
-            ref_of(this.snapshot),
-            ref_of(this.view),
         )
         chrome.footer(
             this.palette,
@@ -466,25 +539,33 @@ extending App:
 
         var tree_value = this.view.tree
         if gui.check_box(
-            layout.rect(bounds.x + 26.0, y, 220.0, 24.0), "Process tree", tree_value
+            layout.rect(bounds.x + 26.0, y, 24.0, 24.0), "Process tree", tree_value
         ) > 0:
             this.view.tree = tree_value
             this.view.rows_dirty = true
         var details_value = this.view.show_details
         if gui.check_box(
-            layout.rect(bounds.x + 300.0, y, 240.0, 24.0), "Inspector", details_value
+            layout.rect(bounds.x + 300.0, y, 24.0, 24.0), "Inspector", details_value
         ) > 0:
             this.view.show_details = details_value
         y += 34.0
         var paused_value = this.view.paused
         if gui.check_box(
             layout.rect(
-                bounds.x + 26.0, y, 220.0, 24.0
+                bounds.x + 26.0, y, 24.0, 24.0
             ), "Pause process list", paused_value,
         ) > 0:
             this.view.paused = paused_value
             if not this.view.paused:
                 this.view.rows_dirty = true
+        var mainboard_value = this.view.mainboard
+        if gui.check_box(
+            layout.rect(bounds.x + 300.0, y, 24.0, 24.0),
+            "3D mainboard",
+            mainboard_value,
+        ) > 0:
+            this.view.mainboard = mainboard_value
+            this.view.filter_editing = false
         y += 48.0
 
         font.draw(
@@ -502,6 +583,7 @@ extending App:
             this.config.proc_paused = this.view.paused
             this.config.proc_reverse = this.view.reverse
             this.config.show_details = this.view.show_details
+            this.config.mainboard = this.view.mainboard
             this.config.proc_sort.release()
             this.config.proc_sort.assign(sort_name(this.view.sort))
             this.config.save(this.config_path.as_str())
@@ -609,6 +691,7 @@ extending App:
         if frame.index != this.screenshot_frame:
             return
         this.screenshot_done = true
+        rlgl.draw_render_batch_active()
         let image = rl.load_image_from_screen()
         defer: rl.unload_image(image)
         let _ = rl.export_image(image, this.screenshot_path.as_str())
@@ -649,6 +732,9 @@ public function latch(snapshot: ref[inp.InputSnapshot], dt: double) -> void:
     snapshot.set_key(rl.KeyboardKey.KEY_S, rl.is_key_down(rl.KeyboardKey.KEY_S))
     snapshot.set_key(rl.KeyboardKey.KEY_K, rl.is_key_down(rl.KeyboardKey.KEY_K))
     snapshot.set_key(rl.KeyboardKey.KEY_N, rl.is_key_down(rl.KeyboardKey.KEY_N))
+    snapshot.set_key(rl.KeyboardKey.KEY_M, rl.is_key_down(rl.KeyboardKey.KEY_M))
+    snapshot.set_key(rl.KeyboardKey.KEY_V, rl.is_key_down(rl.KeyboardKey.KEY_V))
+    snapshot.set_key(rl.KeyboardKey.KEY_A, rl.is_key_down(rl.KeyboardKey.KEY_A))
     snapshot.set_key(rl.KeyboardKey.KEY_F, rl.is_key_down(rl.KeyboardKey.KEY_F))
     snapshot.set_key(rl.KeyboardKey.KEY_HOME, rl.is_key_down(rl.KeyboardKey.KEY_HOME))
     snapshot.set_key(rl.KeyboardKey.KEY_END, rl.is_key_down(rl.KeyboardKey.KEY_END))
@@ -726,6 +812,28 @@ function next_sort(current: procs.ProcSort) -> procs.ProcSort:
         procs.ProcSort.user: procs.ProcSort.threads
         procs.ProcSort.threads: procs.ProcSort.state
         procs.ProcSort.state: procs.ProcSort.cpu
+
+
+function clamp_board_pitch(value: float) -> float:
+    if value < 0.12:
+        return 0.12
+    if value > 1.35:
+        return 1.35
+    return value
+
+
+function clamp_board_distance(value: float) -> float:
+    if value < 16.0:
+        return 16.0
+    if value > 48.0:
+        return 48.0
+    return value
+
+
+function point_in(bounds: rl.Rectangle, point: rl.Vector2) -> bool:
+    let inside_x = point.x >= bounds.x and point.x < bounds.x + bounds.width
+    let inside_y = point.y >= bounds.y and point.y < bounds.y + bounds.height
+    return inside_x and inside_y
 
 
 ## Raygui style setup must happen after InitWindow; the first draw is the right
