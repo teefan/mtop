@@ -21,8 +21,28 @@ const BOARD_W: float = 22.0
 const BOARD_D: float = 16.0
 const BOARD_TOP: float = 0.46
 const PULSE_CAPACITY: int = 24
-const BOARD_Y: float = 0.035
+const TRACE_RADIUS: float = 0.04
+const TRACE_Y: float = BOARD_TOP + 0.115
+const POWER_Y: float = BOARD_TOP + 0.025
 const DIMM_CHIPS: int = 8
+const DIMM_PITCH: float = 0.67
+const DIMM_GAUGE_LENGTH: float = 5.2
+const DIMM_GAUGE_START: float = 2.6
+
+## Orthogonal trace lanes in the gaps between components.  The memory and I/O
+## lanes run north of the DIMM slots, the DMI lane runs south of them, and the
+## vertical lanes sit between the socket/VRM and beside the PCH.
+const LANE_CPU_DROP: float = 0.6
+const LANE_MEM_N: float = -3.75
+const LANE_IO_N: float = -4.05
+const LANE_PWR_N: float = -4.35
+const LANE_DMI_S: float = 3.05
+const LANE_IO_E: float = 8.0
+const LANE_PWR_E: float = 9.9
+const LANE_PWR_W: float = -7.6
+const LANE_SATA_W: float = 9.15
+const LANE_FRONT: float = 6.85
+const DIMM_SLOT_END: float = -3.4
 
 const CPU_X: float = -4.2
 const CPU_Z: float = -0.5
@@ -190,6 +210,16 @@ public function chip_fill(used: float, index: int, chips: int) -> float:
     return clamp_float(units - float<-index, 0.0, 1.0)
 
 
+## Offset of memory package `index` from the module center along its length.
+## Packages are centered on the PCB and share one pitch, so the first and last
+## leave the same margin at each end of the module.
+public function dimm_chip_offset(index: int, chips: int) -> float:
+    if chips <= 0 or index < 0 or index >= chips:
+        return 0.0
+    let center = float<-(chips - 1) / 2.0
+    return (center - float<-index) * DIMM_PITCH
+
+
 ## 0..4 illuminated power segments for `watts` out of `limit`.
 public function power_segments(watts: float, limit: float) -> int:
     if watts <= 0.0 or limit <= 0.0:
@@ -288,6 +318,33 @@ public function point_on_path(points: span[rl.Vector3], t: float) -> rl.Vector3:
     return unsafe: read(points.data + points.len - 1)
 
 
+## The routing rule: every segment is horizontal or vertical, so a trace never
+## cuts diagonally across the board.
+function trace_segment_orthogonal(
+    left: rl.Vector3,
+    right: rl.Vector3,
+) -> bool:
+    var dx = right.x - left.x
+    var dz = right.z - left.z
+    if dx < 0.0:
+        dx = -dx
+    if dz < 0.0:
+        dz = -dz
+    return dx < 0.0001 or dz < 0.0001
+
+
+public function path_is_orthogonal(points: span[rl.Vector3]) -> bool:
+    var index: ptr_uint = 0
+    while index + 1 < points.len:
+        if not trace_segment_orthogonal(
+            unsafe: read(points.data + index),
+            unsafe: read(points.data + index + 1),
+        ):
+            return false
+        index += 1
+    return true
+
+
 ## Draw the scene.  The 3D part fills the whole window; the HUD and labels are
 ## 2D overlays so the header and footer stay crisp on top.
 public function draw(
@@ -307,7 +364,7 @@ public function draw(
     rl.begin_mode_3d(camera)
     draw_floor(palette)
     draw_board(palette)
-    draw_traces(palette)
+    draw_traces(palette, snapshot)
     draw_cpu(palette, snapshot, clock)
     draw_memory(palette, snapshot, clock)
     draw_gpu(palette, snapshot, state, clock)
@@ -480,60 +537,161 @@ function draw_board(palette: theme.Theme) -> void:
         index += 1
 
 
-function draw_traces(palette: theme.Theme) -> void:
-    let brass = theme.dimmed(palette.disk_accent, 118)
-    let cpu_bus = theme.dimmed(palette.cpu_accent, 94)
-    let power = theme.dimmed(palette.warn, 100)
+function trace_at(x: float, z: float) -> rl.Vector3:
+    return rl.Vector3(x = x, y = TRACE_Y, z = z)
+
+
+function power_at(x: float, z: float) -> rl.Vector3:
+    return rl.Vector3(x = x, y = POWER_Y, z = z)
+
+
+function draw_traces(
+    palette: theme.Theme,
+    snapshot: ref[sample.Snapshot],
+) -> void:
+    let brass = theme.dimmed(palette.disk_accent, 145)
+    let cpu_bus = theme.dimmed(palette.cpu_accent, 120)
+    let power = theme.dimmed(palette.warn, 135)
+
+    ## Match the real slot count and pitch so the branches always land on the
+    ## modules the memory scene draws.
+    let inventory = snapshot.memory.inventory
+    var shown: int = 4
+    if inventory.known and inventory.slots > 0:
+        shown = inventory.slots
+    if shown < 1:
+        shown = 1
+    if shown > 8:
+        shown = 8
+    var pitch = 1.45
+    if shown > 4:
+        pitch = 0.72
+    let start_x = 4.6 - pitch * float<-(shown - 1) / 2.0
+    let last_x = start_x + pitch * float<-(shown - 1)
+
+    ## CPU -> DIMMs: drop into the north channel, run east, then branch into
+    ## each slot end.  The channel runs between the DIMMs and the M.2/NIC row.
     let memory_bus: array[rl.Vector3, 4] = (
-        rl.Vector3(x = -1.6, y = BOARD_TOP + BOARD_Y, z = -0.5),
-        rl.Vector3(x = 0.8, y = BOARD_TOP + BOARD_Y, z = -0.5),
-        rl.Vector3(x = 0.8, y = BOARD_TOP + BOARD_Y, z = -3.8),
-        rl.Vector3(x = 7.2, y = BOARD_TOP + BOARD_Y, z = -3.8),
+        trace_at(-1.7, -1.0),
+        trace_at(LANE_CPU_DROP, -1.0),
+        trace_at(LANE_CPU_DROP, LANE_MEM_N),
+        trace_at(last_x, LANE_MEM_N),
     )
     trace(memory_bus.as_span(), cpu_bus)
     var slot: int = 0
-    while slot < 4:
-        let x = 2.4 + float<-slot * 1.45
+    while slot < shown:
+        let x = start_x + float<-slot * pitch
         let branch: array[rl.Vector3, 2] = (
-            rl.Vector3(x = x, y = BOARD_TOP + BOARD_Y, z = -3.8),
-            rl.Vector3(x = x, y = BOARD_TOP + BOARD_Y, z = -3.25),
+            trace_at(x, LANE_MEM_N),
+            trace_at(x, DIMM_SLOT_END),
         )
         trace(branch.as_span(), brass)
         slot += 1
 
+    ## CPU -> PCH: the south channel between the DIMMs/CPU and the GPU/PCH.
     let pch_bus: array[rl.Vector3, 3] = (
-        rl.Vector3(x = -1.4, y = BOARD_TOP + BOARD_Y, z = 0.9),
-        rl.Vector3(x = 4.0, y = BOARD_TOP + BOARD_Y, z = 1.8),
-        rl.Vector3(x = 6.8, y = BOARD_TOP + BOARD_Y, z = 2.8),
+        trace_at(-2.6, 1.9),
+        trace_at(-2.6, LANE_DMI_S),
+        trace_at(6.8, LANE_DMI_S),
     )
     trace(pch_bus.as_span(), brass)
 
-    let gpu_bus: array[rl.Vector3, 2] = (
-        rl.Vector3(x = CPU_X, y = BOARD_TOP + BOARD_Y, z = 2.0),
-        rl.Vector3(x = CPU_X, y = BOARD_TOP + BOARD_Y, z = 3.8),
+    ## CPU -> GPU: two straight PCIe lanes that disappear under the card edge.
+    let pcie_a: array[rl.Vector3, 2] = (
+        trace_at(-5.2, 1.9),
+        trace_at(-5.2, 5.0),
     )
-    trace(gpu_bus.as_span(), cpu_bus)
+    let pcie_b: array[rl.Vector3, 2] = (
+        trace_at(-4.0, 1.9),
+        trace_at(-4.0, 5.0),
+    )
+    trace(pcie_a.as_span(), cpu_bus)
+    trace(pcie_b.as_span(), cpu_bus)
 
-    let m2_bus: array[rl.Vector3, 3] = (
-        rl.Vector3(x = 7.1, y = BOARD_TOP + BOARD_Y, z = 2.8),
-        rl.Vector3(x = 4.2, y = BOARD_TOP + BOARD_Y, z = -5.4),
-        rl.Vector3(x = 0.0, y = BOARD_TOP + BOARD_Y, z = -6.2),
+    ## PCH -> M.2: north beside the DIMM bank, west on the I/O lane, then into
+    ## the connector end of each M.2 slot.
+    let m2_bus: array[rl.Vector3, 4] = (
+        trace_at(LANE_IO_E, 1.8),
+        trace_at(LANE_IO_E, LANE_IO_N),
+        trace_at(2.8, LANE_IO_N),
+        trace_at(2.8, -6.2),
     )
     trace(m2_bus.as_span(), brass)
+    let m2_slot_a: array[rl.Vector3, 2] = (
+        trace_at(2.8, -4.95),
+        trace_at(2.45, -4.95),
+    )
+    let m2_slot_b: array[rl.Vector3, 2] = (
+        trace_at(2.8, -6.2),
+        trace_at(2.45, -6.2),
+    )
+    trace(m2_slot_a.as_span(), brass)
+    trace(m2_slot_b.as_span(), brass)
 
+    ## PCH -> SATA: down the west shoulder of the cages, one stub per bay.
+    let sata_bus: array[rl.Vector3, 4] = (
+        trace_at(8.0, 4.2),
+        trace_at(8.0, 4.45),
+        trace_at(LANE_SATA_W, 4.45),
+        trace_at(LANE_SATA_W, 6.1),
+    )
+    trace(sata_bus.as_span(), brass)
+    let sata_a: array[rl.Vector3, 2] = (
+        trace_at(LANE_SATA_W, 4.8),
+        trace_at(9.34, 4.8),
+    )
+    let sata_b: array[rl.Vector3, 2] = (
+        trace_at(LANE_SATA_W, 6.1),
+        trace_at(9.34, 6.1),
+    )
+    trace(sata_a.as_span(), brass)
+    trace(sata_b.as_span(), brass)
+
+    ## PCH -> front panel: south of the PCH, then west above the headers.
+    let front_bus: array[rl.Vector3, 4] = (
+        trace_at(7.4, 4.2),
+        trace_at(7.4, LANE_FRONT),
+        trace_at(4.6, LANE_FRONT),
+        trace_at(4.6, 6.925),
+    )
+    trace(front_bus.as_span(), brass)
+    let front_b: array[rl.Vector3, 2] = (
+        trace_at(7.0, LANE_FRONT),
+        trace_at(7.0, 6.925),
+    )
+    trace(front_b.as_span(), brass)
+
+    ## ATX -> VRM/CPU: north up the east edge, west on the power lane, then
+    ## down the gap between the VRM and the socket.
     let atx_bus: array[rl.Vector3, 5] = (
-        rl.Vector3(x = 10.3, y = BOARD_TOP + BOARD_Y, z = -2.0),
-        rl.Vector3(x = 9.2, y = BOARD_TOP + BOARD_Y, z = -2.0),
-        rl.Vector3(x = 8.2, y = BOARD_TOP + BOARD_Y, z = -1.2),
-        rl.Vector3(x = 0.0, y = BOARD_TOP + BOARD_Y, z = -1.2),
-        rl.Vector3(x = -1.8, y = BOARD_TOP + BOARD_Y, z = -0.8),
+        power_at(10.1, -2.0),
+        power_at(LANE_PWR_E, -2.0),
+        power_at(LANE_PWR_E, LANE_PWR_N),
+        power_at(LANE_PWR_W, LANE_PWR_N),
+        power_at(LANE_PWR_W, 0.4),
     )
     trace(atx_bus.as_span(), power)
-    let eps_bus: array[rl.Vector3, 4] = (
-        rl.Vector3(x = -9.4, y = BOARD_TOP + BOARD_Y, z = -6.8),
-        rl.Vector3(x = -9.0, y = BOARD_TOP + BOARD_Y, z = -4.8),
-        rl.Vector3(x = -9.0, y = BOARD_TOP + BOARD_Y, z = -2.0),
-        rl.Vector3(x = -6.8, y = BOARD_TOP + BOARD_Y, z = -1.2),
+    let vrm_a: array[rl.Vector3, 2] = (
+        power_at(LANE_PWR_W, -1.8),
+        power_at(-8.4, -1.8),
+    )
+    let cpu_a: array[rl.Vector3, 2] = (
+        power_at(LANE_PWR_W, -1.8),
+        power_at(-6.6, -1.8),
+    )
+    let vrm_b: array[rl.Vector3, 2] = (
+        power_at(LANE_PWR_W, 0.4),
+        power_at(-8.4, 0.4),
+    )
+    trace(vrm_a.as_span(), power)
+    trace(cpu_a.as_span(), power)
+    trace(vrm_b.as_span(), power)
+
+    ## EPS -> VRM: a straight drop along the VRM's west shoulder.
+    let eps_bus: array[rl.Vector3, 3] = (
+        power_at(-9.5, -6.15),
+        power_at(-9.0, -6.15),
+        power_at(-9.0, -2.8),
     )
     trace(eps_bus.as_span(), power)
 
@@ -798,7 +956,7 @@ function draw_dimm(
     ## partial, so the row's fill sums to the system-wide used ratio.
     var chip: int = 0
     while chip < DIMM_CHIPS:
-        let chip_z = 2.345 - float<-chip * 0.67
+        let chip_z = RAM_Z + dimm_chip_offset(chip, DIMM_CHIPS)
         let fraction = chip_fill(used, chip, DIMM_CHIPS)
         draw_dimm_chip(
             palette,
@@ -813,13 +971,13 @@ function draw_dimm(
     ## A thin top gauge keeps the total readable from above; the package
     ## windows carry the detail from the broad faces.  Both start at the near
     ## end so the default camera sees the filled packages first.
-    let gauge_length = 5.2 * used
+    let gauge_length = DIMM_GAUGE_LENGTH * used
     if gauge_length > 0.02:
         rl.draw_cube(
             rl.Vector3(
                 x = x,
                 y = body_top + 0.07,
-                z = 2.6 - gauge_length / 2.0,
+                z = RAM_Z + DIMM_GAUGE_START - gauge_length / 2.0,
             ),
             0.06,
             0.02,
@@ -827,7 +985,11 @@ function draw_dimm(
             chip_color,
         )
         rl.draw_cube(
-            rl.Vector3(x = x, y = body_top + 0.082, z = 2.6 - gauge_length),
+            rl.Vector3(
+                x = x,
+                y = body_top + 0.082,
+                z = RAM_Z + DIMM_GAUGE_START - gauge_length,
+            ),
             0.02,
             0.012,
             0.03,
@@ -1310,13 +1472,6 @@ function draw_sata_cage(
             clock,
         )
         bay += 1
-    ## SATA link to the PCH.
-    let cable: array[rl.Vector3, 3] = (
-        rl.Vector3(x = 9.30, y = BOARD_TOP + 0.12, z = 4.80),
-        rl.Vector3(x = 8.80, y = BOARD_TOP + 0.12, z = 3.90),
-        rl.Vector3(x = PCH_X, y = BOARD_TOP + 0.12, z = PCH_Z),
-    )
-    trace(cable.as_span(), theme.dimmed(palette.disk_accent, 90))
 
 
 function draw_usb_drives(
@@ -1378,16 +1533,16 @@ function draw_usb_drives(
             theme.dimmed(palette.net_accent, 220),
         )
         slot += 1
-    ## Front-panel USB header link.
+    ## Front-panel USB header link: one straight run to the header edge.
     let cable: array[rl.Vector3, 2] = (
         rl.Vector3(
-            x = start_x + float<-(shown - 1) * 1.50 + 0.55,
-            y = BOARD_TOP + 0.12,
+            x = start_x + float<-(shown - 1) * 1.50 + 0.525,
+            y = TRACE_Y,
             z = 7.00,
         ),
-        rl.Vector3(x = 4.40, y = BOARD_TOP + 0.12, z = 7.15),
+        rl.Vector3(x = 3.85, y = TRACE_Y, z = 7.00),
     )
-    trace(cable.as_span(), theme.dimmed(palette.net_accent, 100))
+    trace(cable.as_span(), theme.dimmed(palette.net_accent, 120))
 
 
 function draw_drive_cage(
@@ -1605,7 +1760,7 @@ function draw_network(
         palette.panel_alt,
         palette.net_accent,
     )
-    trace(net_path().as_span(), theme.dimmed(palette.net_accent, 76))
+    trace(net_path().as_span(), theme.dimmed(palette.net_accent, 105))
 
 
 function draw_power(palette: theme.Theme) -> void:
@@ -1868,7 +2023,7 @@ function pulse_color(palette: theme.Theme, kind: PulseKind) -> rl.Color:
 
 
 function pulse_point(kind: PulseKind, t: float) -> rl.Vector3:
-    let path = net_path()
+    let path = net_packet_path()
     var amount = t
     if kind == PulseKind.net_up:
         amount = 1.0 - t
@@ -1885,31 +2040,44 @@ function pulse_point(kind: PulseKind, t: float) -> rl.Vector3:
     return point
 
 
-function net_path() -> array[rl.Vector3, 8]:
-    let y = BOARD_TOP + BOARD_Y
-    return array[rl.Vector3, 8](
-        rl.Vector3(x = 9.2, y = y, z = -7.2),
-        rl.Vector3(x = 8.3, y = y, z = -6.0),
-        rl.Vector3(x = 8.2, y = y, z = -4.0),
-        rl.Vector3(x = 8.2, y = y, z = 2.6),
-        rl.Vector3(x = 6.6, y = y, z = 2.9),
-        rl.Vector3(x = 5.0, y = y, z = 2.6),
-        rl.Vector3(x = 1.0, y = y, z = 1.4),
-        rl.Vector3(x = -1.5, y = y, z = -0.2),
+## The visible LAN -> NIC -> PCH link.  It stops at the chipset; packets then
+## continue to the CPU on the shared DMI bus.
+public function net_path() -> array[rl.Vector3, 3]:
+    let y = TRACE_Y
+    return array[rl.Vector3, 3](
+        rl.Vector3(x = 8.6, y = y, z = -7.34),
+        rl.Vector3(x = 8.6, y = y, z = -5.4),
+        rl.Vector3(x = 8.6, y = y, z = 1.8),
     )
 
 
-function disk_path() -> array[rl.Vector3, 8]:
-    let y = BOARD_TOP + BOARD_Y
+## The packet path follows the visible link, crosses the PCH, and then uses the
+## CPU/PCH channel.
+public function net_packet_path() -> array[rl.Vector3, 7]:
+    let y = TRACE_Y
+    return array[rl.Vector3, 7](
+        rl.Vector3(x = 8.6, y = y, z = -7.34),
+        rl.Vector3(x = 8.6, y = y, z = -5.4),
+        rl.Vector3(x = 8.6, y = y, z = 1.8),
+        rl.Vector3(x = 8.6, y = y, z = 3.05),
+        rl.Vector3(x = 6.8, y = y, z = 3.05),
+        rl.Vector3(x = -2.6, y = y, z = 3.05),
+        rl.Vector3(x = -2.6, y = y, z = 1.9),
+    )
+
+
+## M.2 -> PCH -> CPU, following the storage trace and the shared DMI bus.
+public function disk_path() -> array[rl.Vector3, 8]:
+    let y = TRACE_Y
     return array[rl.Vector3, 8](
-        rl.Vector3(x = 0.0, y = y, z = M2_Z),
-        rl.Vector3(x = 4.0, y = y, z = -5.8),
-        rl.Vector3(x = 6.8, y = y, z = -4.0),
-        rl.Vector3(x = 7.6, y = y, z = 2.0),
-        rl.Vector3(x = 6.2, y = y, z = 2.8),
-        rl.Vector3(x = 4.0, y = y, z = 2.6),
-        rl.Vector3(x = 1.0, y = y, z = 1.4),
-        rl.Vector3(x = -1.5, y = y, z = -0.2),
+        rl.Vector3(x = 2.45, y = y, z = -4.95),
+        rl.Vector3(x = 2.8, y = y, z = -4.95),
+        rl.Vector3(x = 2.8, y = y, z = -4.05),
+        rl.Vector3(x = 8.0, y = y, z = -4.05),
+        rl.Vector3(x = 8.0, y = y, z = 3.05),
+        rl.Vector3(x = 6.8, y = y, z = 3.05),
+        rl.Vector3(x = -2.6, y = y, z = 3.05),
+        rl.Vector3(x = -2.6, y = y, z = 1.9),
     )
 
 
@@ -2547,11 +2715,16 @@ function trace(points: span[rl.Vector3], color: rl.Color) -> void:
         rl.draw_cylinder_ex(
             unsafe: read(points.data + index),
             unsafe: read(points.data + index + 1),
-            0.045,
-            0.045,
+            TRACE_RADIUS,
+            TRACE_RADIUS,
             5,
             color,
         )
+        index += 1
+    ## Round the elbows so a right-angle route reads as one continuous trace.
+    index = 1
+    while index + 1 < points.len:
+        rl.draw_sphere(unsafe: read(points.data + index), TRACE_RADIUS, color)
         index += 1
 
 

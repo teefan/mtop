@@ -224,6 +224,12 @@ meaning.
 - **Board details** — VRM heatsinks, 24-pin ATX, 8-pin EPS, chipset fan, CMOS
   cell, audio island, SATA/front-panel headers, mounting holes, silkscreen, and
   a floor grid.
+- **Traces** — every bus is Manhattan-routed in the gaps between components: a
+  north channel between the DIMMs and the M.2/NIC row, a south channel between
+  the DIMMs/CPU and the GPU/PCH, and vertical lanes beside the socket, VRM, and
+  PCH. Power runs on a lower layer than data, so the single data/power crossing
+  is a layer change rather than a junction. No trace crosses an unrelated
+  component.
 - **Motion** — CPU dies breathe with load, DIMM fills pulse, the GPU/chipset
   fans spin from the measured or estimated speed (a zero-fan stop stays
   still), and packet orbs carry a short spark and trail. Packets are drawn over

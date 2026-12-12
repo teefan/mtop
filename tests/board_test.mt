@@ -60,3 +60,38 @@ function test_chip_fill() -> void:
     expect_eq(board.chip_fill(0.5, 4, 8), 0.0)
     expect_eq(board.chip_fill(0.5, -1, 8), 0.0)
     expect_eq(board.chip_fill(0.5, 8, 8), 0.0)
+
+
+@[test]
+function test_dimm_chip_offsets() -> void:
+    ## Packages are centered on the 5.36-long module: the first and last leave
+    ## the same 0.085 margin at each end.
+    let first = board.dimm_chip_offset(0, 8)
+    let last = board.dimm_chip_offset(7, 8)
+    expect(first > 2.34 and first < 2.35)
+    expect(last > -2.35 and last < -2.34)
+    expect_eq(first + last, 0.0)
+    expect(first + 0.25 < 2.68)
+    expect(last - 0.25 > -2.68)
+    let lower_middle = board.dimm_chip_offset(3, 8)
+    let upper_middle = board.dimm_chip_offset(4, 8)
+    expect(lower_middle > 0.33 and lower_middle < 0.34)
+    expect_eq(lower_middle + upper_middle, 0.0)
+    expect_eq(board.dimm_chip_offset(-1, 8), 0.0)
+    expect_eq(board.dimm_chip_offset(8, 8), 0.0)
+    expect_eq(board.dimm_chip_offset(0, 0), 0.0)
+
+
+@[test]
+function test_trace_paths_are_orthogonal() -> void:
+    let net_link = board.net_path()
+    expect(board.path_is_orthogonal(net_link.as_span()))
+    let net = board.net_packet_path()
+    expect(board.path_is_orthogonal(net.as_span()))
+    let disk = board.disk_path()
+    expect(board.path_is_orthogonal(disk.as_span()))
+    let diagonal: array[rl.Vector3, 2] = (
+        rl.Vector3(x = 0.0, y = 0.0, z = 0.0),
+        rl.Vector3(x = 1.0, y = 0.0, z = 1.0),
+    )
+    expect(not board.path_is_orthogonal(diagonal.as_span()))

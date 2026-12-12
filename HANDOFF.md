@@ -1,7 +1,7 @@
 # MTop handoff
 
 **Last touched:** 2026-12-12
-**State:** v0.1 working monitor, **43 tests green**, hidden-window tour and
+**State:** v0.1 working monitor, **45 tests green**, hidden-window tour and
 six-angle mainboard QA green.
 
 ## Read this first
@@ -69,10 +69,26 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
   honest aggregate, not a per-stick measurement. An all-empty DMI record with
   installed RAM is treated as bad data and falls back to the four-slot
   schematic.
+- Package windows and the top gauge are now placed relative to the module
+  center (`RAM_Z`); they had been drawn in absolute Z, 0.5 units toward the
+  near end, so the first package and the gauge hung past the PCB. Covered by
+  `dimm_chip_offset` in `tests/board_test.mt`.
+
+### Orthogonal board routing
+
+- `draw_traces` now uses Manhattan lanes: memory and I/O north of the DIMMs,
+  DMI south of them, and vertical lanes beside the socket, VRM, and PCH.
+  PCIe, M.2, SATA, front-panel, USB, and power links each follow one lane; no
+  trace crosses an unrelated component.
+- Data traces sit above power traces, so the one data/power crossing reads as
+  a layer change rather than a junction. Right-angle elbows are filled with a
+  small sphere so a route reads as one continuous trace.
+- `net_path` and `disk_path` follow the same routes; `tests/board_test.mt`
+  checks every packet path is orthogonal.
 
 ### Tests and docs
 
-- 10 test files / **43 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
+- 10 test files / **45 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
   drive bus classification in `tests/parse_test.mt`; chip-fill math in
   `tests/board_test.mt`.
 - README, design docs, HANDOFF, screenshots and six-angle images refreshed.
@@ -95,7 +111,7 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
 - Latest clean UI-tour soaks: dashboard **6.24 ms**, mainboard **5.78 ms**.
-- Release gate: `./test.sh --full --release` → 10 files / 43 tests, `slow=0`.
+- Release gate: `./test.sh --full --release` → 10 files / 45 tests, `slow=0`.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
   release during the final soaks.
 
