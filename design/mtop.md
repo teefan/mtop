@@ -210,7 +210,11 @@ meaning.
   a DIMM.
 - **Camera** — drag to orbit, wheel to zoom, arrow keys to nudge, `V` to reset,
   `A` to toggle a slow auto-orbit. The camera distance scales with window
-  height so 1100×700 still frames the whole board.
+  height and pitch so 1100×700 and the top-down view still frame the whole
+  board.
+- **Fill gauge** — DIMM fill is drawn as thin panels on all four faces plus a
+  bright level edge, not a solid block, so a 30% stick does not look full from
+  above.
 - **Hover** — a ray-box test over the CPU, DIMMs, GPU, PCH, M.2, and LAN draws a
   highlight and a live tooltip.
 
@@ -311,6 +315,7 @@ parser that hides the stall.
 - `tests/integration_test.mt` — a real two-sample `/proc` run.
 - `scripts/ui-tour.sh` — hidden-window screenshots, a dashboard soak, and a 3D
   mainboard soak.
+- `scripts/board-angles.sh` — front/left/right/back/top/low 3D screenshots.
 - The smoke line is machine-readable:
 
 ```

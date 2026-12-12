@@ -125,6 +125,13 @@ extending App:
                     app.view.mainboard = true
             Option.none:
                 pass
+        app.board_state.yaw = env_float("MT_MTOP_UI_BOARD_YAW", app.board_state.yaw)
+        app.board_state.pitch = env_float(
+            "MT_MTOP_UI_BOARD_PITCH", app.board_state.pitch
+        )
+        app.board_state.distance = env_float(
+            "MT_MTOP_UI_BOARD_DIST", app.board_state.distance
+        )
         return app
 
     public editable function release() -> void:
@@ -771,6 +778,16 @@ function env_or(name: str, fallback: str) -> str:
         Option.some as value:
             if value.value.len > 0:
                 return value.value
+        Option.none:
+            pass
+    return fallback
+
+
+function env_float(name: str, fallback: float) -> float:
+    match env.get(name):
+        Option.some as value:
+            if value.value.len > 0:
+                return float<-libc.parse_double(value.value)
         Option.none:
             pass
     return fallback

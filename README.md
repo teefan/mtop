@@ -109,6 +109,16 @@ real POSIX signals. Everything else is read-only.
 |---|
 | ![Tree](docs/tree.png) |
 
+### 3D angles
+
+| Front | Left | Right |
+|---|---|---|
+| ![Front](docs/mainboard-front.png) | ![Left](docs/mainboard-left.png) | ![Right](docs/mainboard-right.png) |
+
+| Back | Top | Low |
+|---|---|---|
+| ![Back](docs/mainboard-back.png) | ![Top](docs/mainboard-top.png) | ![Low](docs/mainboard-low.png) |
+
 ## Build and run
 
 ```bash
@@ -215,7 +225,8 @@ That is why the steady-state sample is 4–9 ms with ~600 processes.
 | `design/mtop.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
-| `scripts/ui-tour.sh` | Hidden screenshots and 1,800-frame soak |
+| `scripts/ui-tour.sh` | Hidden screenshots and two 1,800-frame soaks |
+| `scripts/board-angles.sh` | Six-angle 3D screenshots for QA and docs |
 | `test.sh` / `play.sh` | Fast gate / build and launch |
 | `toolchain.env` | Pinned Milk Tea 0.29.9 |
 
@@ -249,6 +260,7 @@ mainboard, and pause state live.
 mtc test tests
 ./scripts/check-toolchain.sh
 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
+./scripts/board-angles.sh /tmp/opencode/mtop-angles
 MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ```
 
@@ -259,7 +271,8 @@ trips, 3D packet/path math, and a real two-sample `/proc` integration run.
 The UI tour is hidden-window only. It captures main, mainboard, help, options,
 signal, filter, and tree screens; then runs a 1,800-frame dashboard soak and a
 1,800-frame 3D soak, failing if a steady-state sample exceeds the 40 ms budget.
-`MTOP_DOCS=1` refreshes the images under `docs/`.
+`scripts/board-angles.sh` captures the 3D board from the front, left, right,
+back, top, and low angles. `MTOP_DOCS=1` refreshes the images under `docs/`.
 
 ## Measured
 

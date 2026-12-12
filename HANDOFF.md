@@ -20,6 +20,7 @@ Dashboard + 3D mainboard, dead code removed, docs synced, and the Milk Tea
 MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
 MT_MTOP_UI_MAINBOARD=1 MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
 MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
+./scripts/board-angles.sh /tmp/opencode/mtop-angles
 ```
 
 The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
@@ -35,7 +36,9 @@ The 3D mainboard (`M`) shows a wireframe CPU package with one heat-colored die
 per core, four filling DIMM bars, a GPU with spinning fans, M.2/SATA storage,
 VRM/power connectors, and network/storage packets. Drag orbits, wheel zooms,
 `V` resets, `A` toggles auto-orbit, arrows nudge, and hovering a component
-shows a live tooltip.
+shows a live tooltip. DIMM fills are four-face gauge panels, and the camera
+auto-fits low windows and top-down angles; angle QA is in `docs/mainboard-*.png`
+and `scripts/board-angles.sh`.
 
 Steady state on the development machine: **4.0–5.8 ms** per sample in release,
 ~9 ms in debug, ~580 processes. First sample 17–24 ms (identity pass).

@@ -278,6 +278,8 @@ function make_camera(state: ref[State], screen_height: int) -> rl.Camera3D:
         fit = 900.0 / float<-screen_height
         if fit < 1.0:
             fit = 1.0
+    if pitch > 0.78:
+        fit *= 1.0 + float<-(pitch - 0.78) * 0.45
     let distance = double<-state.distance * fit
     let position = rl.Vector3(
         x = float<-(double<-target.x + distance * math.cos(pitch) * math.sin(yaw)),
@@ -650,20 +652,66 @@ function draw_memory(
         if fill_height > 0.01:
             let fill = theme.mix(palette.mem_cached, palette.mem_used, 0.85)
             let base_y = body_bottom + 0.05
+            let center_y = base_y + fill_height / 2.0
+            let top_y = base_y + fill_height
+            ## Thin gauge panels on all four faces: the fill reads as a level,
+            ## never as a full-height block when the camera looks down.
             rl.draw_cube(
-                rl.Vector3(x = x, y = base_y + fill_height / 2.0, z = RAM_Z),
-                0.50,
+                rl.Vector3(x = x + 0.205, y = center_y, z = RAM_Z),
+                0.02,
                 fill_height,
-                5.40,
+                5.30,
+                fill,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x - 0.205, y = center_y, z = RAM_Z),
+                0.02,
+                fill_height,
+                5.30,
+                fill,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x, y = center_y, z = RAM_Z + 2.69),
+                0.36,
+                fill_height,
+                0.02,
+                fill,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x, y = center_y, z = RAM_Z - 2.69),
+                0.36,
+                fill_height,
+                0.02,
                 fill,
             )
             let pulse = float<-(0.8 + 0.2 * math.sin(clock * 2.0 + double<-slot))
             let top_color = theme.mix(fill, palette.text, 0.32 + 0.18 * pulse)
             rl.draw_cube(
-                rl.Vector3(x = x, y = base_y + fill_height, z = RAM_Z),
-                0.54,
-                0.035,
-                5.44,
+                rl.Vector3(x = x + 0.205, y = top_y, z = RAM_Z),
+                0.03,
+                0.025,
+                5.36,
+                top_color,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x - 0.205, y = top_y, z = RAM_Z),
+                0.03,
+                0.025,
+                5.36,
+                top_color,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x, y = top_y, z = RAM_Z + 2.69),
+                0.39,
+                0.025,
+                0.03,
+                top_color,
+            )
+            rl.draw_cube(
+                rl.Vector3(x = x, y = top_y, z = RAM_Z - 2.69),
+                0.39,
+                0.025,
+                0.03,
                 top_color,
             )
         rl.draw_cube(
@@ -1328,13 +1376,6 @@ function draw_labels(
         "VRM",
         rl.Vector3(x = -9.0, y = 1.35, z = -0.2),
         palette.warn,
-    )
-    label(
-        camera,
-        bounds,
-        "MTOP // REV 0.1",
-        rl.Vector3(x = 3.2, y = 0.55, z = 7.1),
-        palette.dim,
     )
 
 

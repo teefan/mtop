@@ -47,7 +47,8 @@ mtop smoke frames=1800 samples=31 procs=580 first_ms=18.01 sample_ms=4.45 slow=0
 
 The hidden-window tour captures main, mainboard, help, options, signal, filter,
 and tree screens, then runs a dashboard soak and a 3D mainboard soak. The
-screenshots are in `docs/`.
+six-angle mainboard QA is in `docs/mainboard-*.png` and is reproducible with
+`scripts/board-angles.sh`. The screenshots are in `docs/`.
 
 ## 3. btop parity
 
