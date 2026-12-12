@@ -4,7 +4,7 @@
 
 MTop shows CPU, memory, disks, network, processes, battery, and NVIDIA/AMD GPU
 telemetry in one dense, keyboard-and-mouse Raylib window. It is written in
-**Milk Tea 0.29.9** and compiled to C; there is no hand-written C in the app.
+**Milk Tea 0.30.1** and compiled to C; there is no hand-written C in the app.
 
 ![MTop](docs/mtop.png)
 
@@ -146,8 +146,8 @@ offscreen target, so a stale-depth regression only shows up in a real window.
 ./play.sh --release            # build and launch the release binary
 ```
 
-The project pins Milk Tea **0.29.9** at
-`~/.local/opt/mtc/0.29.9/bin/mtc`. Set `MTC_BIN` to override. The compiler
+The project pins Milk Tea **0.30.1** at
+`~/.local/opt/mtc/0.30.1/bin/mtc`. Set `MTC_BIN` to override. The compiler
 emits C and links the vendored Raylib, Raygui, and libuv.
 
 Supported platform: **Linux only**. There is no Windows or macOS target.
@@ -250,7 +250,7 @@ still passes.
 | `scripts/ui-tour.sh` | Hidden screenshots and two 1,800-frame soaks |
 | `scripts/board-angles.sh` | Six-angle 3D screenshots for QA and docs |
 | `test.sh` / `play.sh` | Fast gate / build and launch |
-| `toolchain.env` | Pinned Milk Tea 0.29.9 |
+| `toolchain.env` | Pinned Milk Tea 0.30.1 |
 
 ## Themes
 

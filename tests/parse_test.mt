@@ -5,7 +5,6 @@ import data.cpu as cpu
 import data.disk as disk
 import data.parse as parse
 import data.proc as procs
-import std.string as string
 
 
 @[test]

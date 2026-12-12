@@ -11,7 +11,6 @@ import std.raygui as gui
 import std.raylib as rl
 import std.rlgl as rlgl
 import std.stdio as io
-import std.str as text
 import std.string as string
 import sys
 import ui.board as board
@@ -445,17 +444,7 @@ extending App:
         let _ = frame.alpha
 
     editable function draw_options(frame: sapp.Frame) -> void:
-        rl.draw_rectangle(0, 0, frame.width, frame.height, theme.color(0, 0, 0, 180))
-        let bounds = layout.rect(
-            frame.width / 2.0 - 300.0,
-            frame.height / 2.0 - 220.0,
-            600.0,
-            440.0,
-        )
-        rl.draw_rectangle_rounded(bounds, 0.03, 12, this.palette.panel)
-        rl.draw_rectangle_rounded_lines_ex(
-            bounds, 0.03, 12, 1.0, this.palette.border_bright
-        )
+        let bounds = overlay_panel(this.palette, frame, 600.0, 440.0, 0.03)
         font.draw(
             font.TextSize.lg,
             "Options",
@@ -602,17 +591,7 @@ extending App:
             this.view.overlay = view.Overlay.none
 
     editable function draw_signal_menu(frame: sapp.Frame) -> void:
-        rl.draw_rectangle(0, 0, frame.width, frame.height, theme.color(0, 0, 0, 180))
-        let bounds = layout.rect(
-            frame.width / 2.0 - 210.0,
-            frame.height / 2.0 - 170.0,
-            420.0,
-            340.0,
-        )
-        rl.draw_rectangle_rounded(bounds, 0.04, 12, this.palette.panel)
-        rl.draw_rectangle_rounded_lines_ex(
-            bounds, 0.04, 12, 1.0, this.palette.border_bright
-        )
+        let bounds = overlay_panel(this.palette, frame, 420.0, 340.0, 0.04)
         font.draw(
             font.TextSize.lg,
             "Send signal",
@@ -794,6 +773,29 @@ function env_float(name: str, fallback: float) -> float:
         Option.none:
             pass
     return fallback
+
+
+## Dim the dashboard and draw the centered overlay card.  Options and the
+## signal menu share the frame so their chrome cannot drift.
+function overlay_panel(
+    palette: theme.Theme,
+    frame: sapp.Frame,
+    width: float,
+    height: float,
+    radius: float,
+) -> rl.Rectangle:
+    rl.draw_rectangle(0, 0, frame.width, frame.height, theme.color(0, 0, 0, 180))
+    let bounds = layout.rect(
+        frame.width / 2.0 - width / 2.0,
+        frame.height / 2.0 - height / 2.0,
+        width,
+        height,
+    )
+    rl.draw_rectangle_rounded(bounds, radius, 12, palette.panel)
+    rl.draw_rectangle_rounded_lines_ex(
+        bounds, radius, 12, 1.0, palette.border_bright
+    )
+    return bounds
 
 
 function sort_from(name: str) -> procs.ProcSort:

@@ -1,7 +1,7 @@
 # MTop — a native Linux system monitor in Milk Tea
 
 **Status:** design + v0.1 implementation
-**Stack:** Milk Tea 0.29.9 → C → Raylib + Raygui, Linux only
+**Stack:** Milk Tea 0.30.1 → C → Raylib + Raygui, Linux only
 **Reference:** btop++ (aristocratos/btop) studied at the `main` branch
 
 ## 1. Product statement

@@ -22,7 +22,7 @@ MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ./scripts/board-angles.sh /tmp/opencode/mtop-angles
 ```
 
-The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
+The pin is Milk Tea 0.30.1 at `~/.local/opt/mtc/0.30.1/bin/mtc`.
 
 ## What changed in this pass
 
@@ -96,6 +96,19 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 - `net_path` and `disk_path` follow the same routes; `tests/board_test.mt`
   checks every packet path is orthogonal.
 
+### Toolchain 0.30.1 and cleanup
+
+- Pin moved to 0.30.1 (`55c9bed0`). The only compiler-required change is in
+  `src/ui/font.mt`: copy `SYSTEM_FONTS` to a local array before `as_span()`,
+  because 0.30.0 rejects mutable borrows of constants.
+- Removed dead `take_process`, unused guest counters, unused `Layout` fields
+  and `Metrics.content`, and three unused imports.
+- Shared `dimm_layout`, `overlay_panel`, `format_scaled`, and the theme name
+  lookup/step so the memory scene, trace branches, overlay chrome, and theme
+  cycling cannot drift.
+- `play.sh --rebuild` now maps to `mtc build --no-cache` instead of being a
+  no-op.
+
 ### Tests and docs
 
 - 10 test files / **46 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
@@ -120,7 +133,7 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
 - Debug steady state: ~10 ms.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
-- Latest clean UI-tour soaks: dashboard **6.24 ms**, mainboard **5.78 ms**.
+- Latest clean UI-tour soaks: dashboard **4.56 ms**, mainboard **4.69 ms**.
 - Release gate: `./test.sh --full --release` → 10 files / 46 tests, `slow=0`.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
   release during the final soaks.

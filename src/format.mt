@@ -5,6 +5,19 @@
 ## `as_str()`.
 
 ## 1024-based sizes with one decimal below 100, no decimal above.
+function format_scaled[N](
+    sink: ref[str_buffer[N]],
+    amount: double,
+    unit: str,
+) -> void:
+    if amount < 10.0:
+        sink.assign_format(f"#{amount:.2} #{unit}")
+    else if amount < 100.0:
+        sink.assign_format(f"#{amount:.1} #{unit}")
+    else:
+        sink.assign_format(f"#{amount:.0} #{unit}")
+
+
 public function format_bytes[N](sink: ref[str_buffer[N]], value: ulong) -> void:
     sink.clear()
     var amount: double = double<-value
@@ -13,30 +26,15 @@ public function format_bytes[N](sink: ref[str_buffer[N]], value: ulong) -> void:
         return
     amount /= 1024.0
     if amount < 1024.0:
-        if amount < 10.0:
-            sink.assign_format(f"#{amount:.2} KiB")
-        else if amount < 100.0:
-            sink.assign_format(f"#{amount:.1} KiB")
-        else:
-            sink.assign_format(f"#{amount:.0} KiB")
+        format_scaled(sink, amount, "KiB")
         return
     amount /= 1024.0
     if amount < 1024.0:
-        if amount < 10.0:
-            sink.assign_format(f"#{amount:.2} MiB")
-        else if amount < 100.0:
-            sink.assign_format(f"#{amount:.1} MiB")
-        else:
-            sink.assign_format(f"#{amount:.0} MiB")
+        format_scaled(sink, amount, "MiB")
         return
     amount /= 1024.0
     if amount < 1024.0:
-        if amount < 10.0:
-            sink.assign_format(f"#{amount:.2} GiB")
-        else if amount < 100.0:
-            sink.assign_format(f"#{amount:.1} GiB")
-        else:
-            sink.assign_format(f"#{amount:.0} GiB")
+        format_scaled(sink, amount, "GiB")
         return
     amount /= 1024.0
     if amount < 1024.0:

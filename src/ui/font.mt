@@ -118,6 +118,9 @@ public function ensure() -> void:
     var codepoints = zero[array[int, CODEPOINT_CAPACITY]]
     let count = fill_codepoints(ref_of(codepoints))
     let codepoint_ptr = ptr_of(codepoints[0])
+    ## 0.30.1 forbids borrowing a constant array mutably; copy once so the
+    ## fallback list can be spanned.
+    let system_fonts = SYSTEM_FONTS
 
     var index: ptr_uint = 0
     while index < 5:
@@ -152,8 +155,8 @@ public function ensure() -> void:
 
         if not loaded:
             var candidate: ptr_uint = 0
-            while candidate < SYSTEM_FONTS.as_span().len:
-                if try_load(size, SYSTEM_FONTS[candidate], codepoint_ptr, count):
+            while candidate < system_fonts.as_span().len:
+                if try_load(size, system_fonts[candidate], codepoint_ptr, count):
                     break
                 candidate += 1
         index += 1

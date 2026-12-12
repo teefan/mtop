@@ -3,9 +3,6 @@
 import std.raylib as rl
 
 public struct Layout:
-    width: int
-    height: int
-    compact: bool
     header: rl.Rectangle
     footer: rl.Rectangle
     cpu: rl.Rectangle
@@ -41,9 +38,6 @@ public function compute(width: int, height: int) -> Layout:
         let net_h = top_h * 0.48
         let disk_h = top_h - net_h - gap
         return Layout(
-            width = width,
-            height = height,
-            compact = true,
             header = rect(margin, margin, content_width, header_h - margin),
             footer = rect(
                 margin, height - footer_h, content_width, footer_h - 4.0
@@ -76,9 +70,6 @@ public function compute(width: int, height: int) -> Layout:
     let cpu_w = content_width * 0.62
     let mem_w = content_width - cpu_w - gap
     return Layout(
-        width = width,
-        height = height,
-        compact = false,
         header = rect(margin, margin, content_width, header_h - margin),
         footer = rect(margin, height - footer_h, content_width, footer_h - 4.0),
         cpu = rect(margin, content_top, cpu_w, top_h),

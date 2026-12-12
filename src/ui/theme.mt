@@ -111,94 +111,62 @@ extending ThemeLibrary:
         this.names.push(string.String.from_str(name))
         this.paths.push(string.String.from_str(file))
 
-    public function has(name: str) -> bool:
+    public editable function has(name: str) -> bool:
         return this.contains(name)
 
-    function contains(name: str) -> bool:
+    editable function contains(name: str) -> bool:
+        return this.name_index(name) >= 0
+
+    ## Shared lookup for the previous/next cycle and `theme_for`.
+    editable function name_index(name: str) -> int:
         var index: ptr_uint = 0
         while index < this.names.len():
             match this.names.at(index):
                 Option.some as item:
                     if item.value.as_str().equal(name):
-                        return true
+                        return int<-index
                 Option.none:
                     pass
             index += 1
-        return false
+        return -1
 
-    public function theme_for(name: str) -> Theme:
+    public editable function theme_for(name: str) -> Theme:
         var theme = default_theme()
         if name.equal("mtop"):
             return theme
-        var index: ptr_uint = 0
-        while index < this.paths.len():
-            match this.names.at(index):
-                Option.some as item:
-                    if item.value.as_str().equal(name):
-                        match this.paths.at(index):
-                            Option.some as file:
-                                if file.value.len() > 0:
-                                    load_theme_file(ref_of(theme), file.value.as_str())
-                            Option.none:
-                                pass
-                        return theme
+        let found = this.name_index(name)
+        if found >= 0:
+            match this.paths.at(ptr_uint<-found):
+                Option.some as file:
+                    if file.value.len() > 0:
+                        load_theme_file(ref_of(theme), file.value.as_str())
                 Option.none:
                     pass
-            index += 1
         return theme
 
-    public editable function previous(current: str) -> string.String:
+    editable function step_name(current: str, delta: int) -> string.String:
         if this.names.len() == 0:
             return string.String.from_str("mtop")
-        var found: int = -1
-        var index: ptr_uint = 0
-        while index < this.names.len():
-            match this.names.at(index):
-                Option.some as item:
-                    if item.value.as_str().equal(current):
-                        found = int<-index
-                        break
-                Option.none:
-                    pass
-            index += 1
-        var next_index: ptr_uint = 0
+        let found = this.name_index(current)
+        var target: int = 0
         if found >= 0:
-            if found == 0:
-                next_index = this.names.len() - 1
-            else:
-                next_index = ptr_uint<-(found - 1)
-        match this.names.at(next_index):
+            target = found + delta
+            if target < 0:
+                target = int<-this.names.len() - 1
+            if target >= int<-this.names.len():
+                target = 0
+        match this.names.at(ptr_uint<-target):
             Option.some as item:
                 return string.String.from_str(item.value.as_str())
             Option.none:
                 pass
         return string.String.from_str("mtop")
 
+    public editable function previous(current: str) -> string.String:
+        return this.step_name(current, -1)
+
     public editable function next(current: str) -> string.String:
-        if this.names.len() == 0:
-            return string.String.from_str("mtop")
-        var found: int = -1
-        var index: ptr_uint = 0
-        while index < this.names.len():
-            match this.names.at(index):
-                Option.some as item:
-                    if item.value.as_str().equal(current):
-                        found = int<-index
-                        break
-                Option.none:
-                    pass
-            index += 1
-        var next_index: ptr_uint = 0
-        if found >= 0:
-            next_index = ptr_uint<-(found + 1)
-            if next_index >= this.names.len():
-                next_index = 0
-        match this.names.at(next_index):
-            Option.some as item:
-                return string.String.from_str(item.value.as_str())
-            Option.none:
-                pass
-        return string.String.from_str("mtop")
+        return this.step_name(current, 1)
 
 
 ## The signature palette: deep green-black, matcha, roasted amber, rose.

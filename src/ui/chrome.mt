@@ -3,7 +3,6 @@
 import data.sample as sample
 import format
 import std.raylib as rl
-import std.string as string
 import std.time as time
 import ui.draw as draw
 import ui.font as font

@@ -314,12 +314,6 @@ extending ProcState:
                 unsafe:
                     read(pointer) = process
 
-    editable function take_process(index: ptr_uint) -> Process:
-        let pointer = this.processes.get(index) else:
-            fatal(c"proc index out of range")
-        unsafe:
-            return read(pointer)
-
     function index_of(pid: int) -> int:
         var index: ptr_uint = 0
         while index < this.processes.len():

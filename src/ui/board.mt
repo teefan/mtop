@@ -563,18 +563,8 @@ function draw_traces(
     ## Match the real slot count and pitch so the branches always land on the
     ## modules the memory scene draws.
     let inventory = snapshot.memory.inventory
-    var shown: int = 4
-    if inventory.known and inventory.slots > 0:
-        shown = inventory.slots
-    if shown < 1:
-        shown = 1
-    if shown > 8:
-        shown = 8
-    var pitch = 1.45
-    if shown > 4:
-        pitch = 0.72
-    let start_x = 4.6 - pitch * float<-(shown - 1) / 2.0
-    let last_x = start_x + pitch * float<-(shown - 1)
+    let layout = dimm_layout(inventory.known, inventory.slots)
+    let last_x = layout.start_x + layout.pitch * float<-(layout.slots - 1)
 
     ## CPU -> DIMMs: drop from the north edge of the socket, run east, then
     ## branch into each slot end.  The channel runs between the DIMMs and the
@@ -586,8 +576,8 @@ function draw_traces(
     )
     trace(memory_bus.as_span(), cpu_bus)
     var slot: int = 0
-    while slot < shown:
-        let x = start_x + float<-slot * pitch
+    while slot < layout.slots:
+        let x = layout.start_x + float<-slot * layout.pitch
         let branch: array[rl.Vector3, 2] = (
             trace_at(x, LANE_MEM_N),
             trace_at(x, DIMM_SLOT_END),
@@ -826,6 +816,29 @@ function draw_cpu(
         index += 1
 
 
+struct DimmLayout:
+    slots: int
+    pitch: float
+    start_x: float
+
+
+## Four wide slots by default; the udev DMI record can raise it to eight dense
+## server slots.  Empty or absent inventory keeps the schematic.
+function dimm_layout(known: bool, slot_count: int) -> DimmLayout:
+    var slots: int = 4
+    if known and slot_count > 0:
+        slots = slot_count
+    if slots < 1:
+        slots = 1
+    if slots > 8:
+        slots = 8
+    var pitch = 1.45
+    if slots > 4:
+        pitch = 0.72
+    let start_x = 4.6 - pitch * float<-(slots - 1) / 2.0
+    return DimmLayout(slots = slots, pitch = pitch, start_x = start_x)
+
+
 struct DimmGeometry:
     body_width: float
     top_width: float
@@ -842,32 +855,23 @@ function draw_memory(
     ## and empty sockets are real, read from the udev DMI record.
     let used = clamp_float(snapshot.memory.used_percent / 100.0, 0.0, 1.0)
     let inventory = snapshot.memory.inventory
-    var shown: int = 4
-    if inventory.known and inventory.slots > 0:
-        shown = inventory.slots
-    if shown < 1:
-        shown = 1
-    if shown > 8:
-        shown = 8
-    var pitch = 1.45
+    let layout = dimm_layout(inventory.known, inventory.slots)
     var geometry = DimmGeometry(
         body_width = 0.40,
         top_width = 0.46,
         notch_width = 0.56,
     )
     var slot_width = 0.62
-    if shown > 4:
-        pitch = 0.72
+    if layout.slots > 4:
         slot_width = 0.50
         geometry = DimmGeometry(
             body_width = 0.32,
             top_width = 0.38,
             notch_width = 0.44,
         )
-    let start_x = 4.6 - pitch * float<-(shown - 1) / 2.0
     var slot: int = 0
-    while slot < shown:
-        let x = start_x + float<-slot * pitch
+    while slot < layout.slots:
+        let x = layout.start_x + float<-slot * layout.pitch
         var populated = true
         if inventory.known:
             populated = false

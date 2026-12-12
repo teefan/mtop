@@ -22,13 +22,11 @@ public struct CpuTimes:
     irq: ulong
     softirq: ulong
     steal: ulong
-    guest: ulong
-    guest_nice: ulong
 
 
 extending CpuTimes:
-    ## The denominator btop uses: user..steal.  Guest time is already included
-    ## in user/nice on Linux, so adding it would double-count.
+    ## The denominator btop uses: user..steal.  Guest time is not carried:
+    ## Linux already includes it in user/nice, so adding it would double-count.
     public function total() -> ulong:
         return (
             this.user
@@ -49,9 +47,9 @@ extending CpuTimes:
 public function parse_times(text: str) -> CpuTimes:
     var words = parse.Words.create(text)
     let _ = words.next()
-    var values = zero[array[ulong, 10]]
+    var values = zero[array[ulong, 8]]
     var index: ptr_uint = 0
-    while index < 10:
+    while index < 8:
         match words.next():
             Option.some as token:
                 values[index] = parse.parse_ulong(token.value)
@@ -67,8 +65,6 @@ public function parse_times(text: str) -> CpuTimes:
         irq = values[5],
         softirq = values[6],
         steal = values[7],
-        guest = values[8],
-        guest_nice = values[9],
     )
 
 

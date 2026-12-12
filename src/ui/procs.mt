@@ -18,7 +18,6 @@ const FILTER_HEIGHT: float = 30.0
 const INSPECTOR_GAP: float = 16.0
 
 public struct Metrics:
-    content: rl.Rectangle
     table: rl.Rectangle
     inspector: rl.Rectangle
     filter: rl.Rectangle
@@ -105,7 +104,6 @@ public function metrics_for(
     let command_w = table.x + table.width - x
     let visible = int<-((table.height - HEADER_HEIGHT) / ROW_HEIGHT)
     return Metrics(
-        content = content,
         table = table,
         inspector = inspector,
         filter = layout.rect(content.x, content.y, content.width * 0.46, 26.0),
@@ -464,7 +462,7 @@ function draw_process_row(
     let secondary = if selected: palette.selection_text else: palette.muted
 
     var pid_buffer: str_buffer[16]
-    pid_buffer.assign_format(f"#{process.pid}")
+    format.format_count(ref_of(pid_buffer), ulong<-process.pid)
     font.draw(
         font.TextSize.xs,
         pid_buffer.as_str(),
@@ -503,7 +501,7 @@ function draw_process_row(
     )
     if metrics.show_thr:
         var thread_buffer: str_buffer[16]
-        thread_buffer.assign_format(f"#{process.threads}")
+        format.format_count(ref_of(thread_buffer), ulong<-process.threads)
         draw.text_right(
             font.TextSize.xs,
             thread_buffer.as_str(),
@@ -648,7 +646,7 @@ function draw_inspector(
     info_row(palette, bounds.x, info_y, bounds.width, "USER", details.user.as_str())
     info_y += row_height
     var ppid_buffer: str_buffer[16]
-    ppid_buffer.assign_format(f"#{details.ppid}")
+    format.format_count(ref_of(ppid_buffer), ulong<-details.ppid)
     info_row(palette, bounds.x, info_y, bounds.width, "PARENT", ppid_buffer.as_str())
     info_y += row_height
     var nice_buffer: str_buffer[16]
