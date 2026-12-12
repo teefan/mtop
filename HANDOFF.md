@@ -39,6 +39,12 @@ The pin is Milk Tea 0.29.9 at `~/.local/opt/mtc/0.29.9/bin/mtc`.
   per-SM or per-tensor-core counters on GeForce; tensor activity is not faked.
 - The GPU hover is two lines: SM/VRAM/temp/clock, then power/fan/encoder/
   decoder. A QA pass caught and fixed a `str_buffer` lifetime bug in it.
+- The eight VRAM packages are now raised blocks with a capacity ladder: the
+  top cap and side window fill from `mem_used / mem_total`, while the package
+  tint tracks memory-interface activity. The fill is an aggregate gauge; the
+  driver exposes no per-package VRAM counter.
+- A vertical tower fan sits east of the CPU socket. Its open frame, ring, and
+  blades keep the core heat map readable; speed follows CPU temperature.
 
 ### Storage: real drives with contents
 

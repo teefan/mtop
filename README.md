@@ -60,11 +60,12 @@ report is in [`design/feasibility.md`](design/feasibility.md).
   SM-activity die (aggregate utilization; the lane layout is schematic), VRAM
   activity, NVENC/NVDEC tiles, board power, and real fan speed on the 3D board.
 - **3D mainboard** — a virtual board built from Raylib primitives: wireframe
-  CPU package with one heat-colored die per core, real DIMM slots, a GPU die
-  with aggregate SM lanes and VRAM activity, populated/empty M.2 and SATA
-  drive cages, external USB enclosures with fill gauges, chipset fan,
-  orthogonally routed board traces, and animated network/storage packets. Drag
-  to orbit, wheel to zoom, hover a component for live details.
+  CPU package with one heat-colored die per core and a tower fan, real DIMM
+  slots, a GPU die with aggregate SM lanes and VRAM capacity blocks,
+  populated/empty M.2 and SATA drive cages, external USB enclosures with fill
+  gauges, chipset fan, orthogonally routed board traces, and animated
+  network/storage packets. Drag to orbit, wheel to zoom, hover a component for
+  live details.
 - **Battery** — percentage, charge state, and time remaining in the header pill.
 - **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
   standard directories.

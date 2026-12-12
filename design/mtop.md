@@ -192,7 +192,9 @@ meaning.
 - **CPU** — a dark socket and substrate under a wireframe package. One box per
   logical core sits in a 4×4 (up to 6×6/8×8) grid; the die color is
   `theme.heat(percent)` and hot cores get a translucent halo. The glass lid is
-  wireframe only so the heat map is readable from every angle.
+  wireframe only so the heat map is readable from every angle. A vertical
+  tower fan sits east of the socket; its frame, ring, and blades are open so
+  the heat map stays readable through it.
 - **Memory** — real DIMM sockets from the udev DMI record.  Each populated
   module is a PCB with eight memory packages per face; the package windows
   fill progressively so their sum is the system-wide used ratio, and a thin
@@ -204,8 +206,11 @@ meaning.
 - **GPU** — a PCIe card with a raised die between two fans. The die carries an
   8 × 4 **SM lane grid**: the lit count is the real aggregate `utilization.gpu`
   (the distribution is schematic, because consumer drivers do not expose
-  per-SM counters). Eight VRAM packages track `utilization.memory`, NVENC and
-  NVDEC tiles light independently, a four-segment bar shows `power.draw /
+  per-SM counters). Eight raised VRAM packages form a capacity ladder: the top
+  cap and side window fill from `mem_used / mem_total`, while the package tint
+  tracks `utilization.memory`. The eight-package fill is an aggregate gauge
+  because the driver exposes no per-package VRAM counter. NVENC and NVDEC
+  tiles light independently, a four-segment bar shows `power.draw /
   power.limit`, and the fans use the measured `fan.speed` (`0 %` is a real
   zero-fan stop). An empty machine shows the bare slot. The hover reports SM,
   VRAM, clocks, power, fan, and encoder/decoder values; no per-tensor-core

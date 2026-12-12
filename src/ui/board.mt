@@ -32,7 +32,6 @@ const DIMM_GAUGE_START: float = 2.6
 ## Orthogonal trace lanes in the gaps between components.  The memory and I/O
 ## lanes run north of the DIMM slots, the DMI lane runs south of them, and the
 ## vertical lanes sit between the socket/VRM and beside the PCH.
-const LANE_CPU_DROP: float = 0.6
 const LANE_MEM_N: float = -3.75
 const LANE_IO_N: float = -4.05
 const LANE_PWR_N: float = -4.35
@@ -569,12 +568,12 @@ function draw_traces(
     let start_x = 4.6 - pitch * float<-(shown - 1) / 2.0
     let last_x = start_x + pitch * float<-(shown - 1)
 
-    ## CPU -> DIMMs: drop into the north channel, run east, then branch into
-    ## each slot end.  The channel runs between the DIMMs and the M.2/NIC row.
-    let memory_bus: array[rl.Vector3, 4] = (
-        trace_at(-1.7, -1.0),
-        trace_at(LANE_CPU_DROP, -1.0),
-        trace_at(LANE_CPU_DROP, LANE_MEM_N),
+    ## CPU -> DIMMs: drop from the north edge of the socket, run east, then
+    ## branch into each slot end.  The channel runs between the DIMMs and the
+    ## M.2/NIC row.
+    let memory_bus: array[rl.Vector3, 3] = (
+        trace_at(CPU_X, -2.9),
+        trace_at(CPU_X, LANE_MEM_N),
         trace_at(last_x, LANE_MEM_N),
     )
     trace(memory_bus.as_span(), cpu_bus)
@@ -1200,9 +1199,11 @@ function draw_gpu(
         rl.draw_cylinder(posts[post], 0.025, 0.025, 0.13, 6, palette.proc_accent)
         post += 1
 
-    ## Eight VRAM packages: activity is real, the brightness tracks the memory
-    ## interface.  When the driver hides `utilization.memory`, capacity is a
-    ## dimmer fallback rather than a fake live value.
+    ## Eight VRAM packages.  The capacity fill is `mem_used / mem_total` (an
+    ## aggregate: the driver exposes no per-package counter, and VRAM pages
+    ## interleave across the packages), while the package tint still tracks
+    ## memory-interface activity.  A card that hides `utilization.memory`
+    ## keeps the capacity fill and a dimmer activity fallback.
     var mem_level = 0.0
     if snapshot.gpu.mem_utilization >= 0.0:
         mem_level = clamp_float(snapshot.gpu.mem_utilization / 100.0, 0.0, 1.0)
@@ -1210,10 +1211,17 @@ function draw_gpu(
         mem_level = clamp_float(
             float<-snapshot.gpu.mem_used / float<-snapshot.gpu.mem_total, 0.0, 1.0
         )
+    var vram_used = 0.0
+    if snapshot.gpu.mem_total > 0:
+        vram_used = clamp_float(
+            float<-snapshot.gpu.mem_used / float<-snapshot.gpu.mem_total, 0.0, 1.0
+        )
     let chip_base = theme.mix(
         palette.panel_alt, palette.mem_cached, 0.22 + 0.52 * mem_level
     )
-    let chip_top = theme.mix(chip_base, palette.text, 0.38)
+    let vram_color = theme.mix(palette.mem_cached, palette.mem_used, vram_used)
+    let block_y = BOARD_TOP + 0.695
+    let block_z = GPU_Z + 0.72
     var chip: int = 0
     while chip < 8:
         var x = 0.0
@@ -1222,18 +1230,59 @@ function draw_gpu(
         else:
             x = float<-(chip - 4) * 0.50
         rl.draw_cube(
-            rl.Vector3(x = x, y = BOARD_TOP + 0.665, z = GPU_Z + 0.72),
+            rl.Vector3(x = x, y = block_y, z = block_z),
             0.42,
-            0.045,
-            0.24,
+            0.16,
+            0.30,
             chip_base,
         )
+        ## A dark window on the card-facing edge carries the capacity fill.
+        ## The eight packages form one capacity ladder, like the DIMM packages:
+        ## the driver exposes no per-package VRAM counter.
+        let window_z = block_z + 0.155
         rl.draw_cube(
-            rl.Vector3(x = x, y = BOARD_TOP + 0.692, z = GPU_Z + 0.72),
+            rl.Vector3(x = x, y = block_y, z = window_z),
             0.30,
-            0.01,
-            0.12,
-            chip_top,
+            0.10,
+            0.008,
+            palette.bg,
+        )
+        let fraction = chip_fill(vram_used, chip, 8)
+        let fill_height = 0.10 * fraction
+        if fill_height > 0.005:
+            let bottom = block_y - 0.05
+            rl.draw_cube(
+                rl.Vector3(
+                    x = x,
+                    y = bottom + fill_height / 2.0,
+                    z = window_z + 0.006,
+                ),
+                0.28,
+                fill_height,
+                0.010,
+                vram_color,
+            )
+            rl.draw_cube(
+                rl.Vector3(
+                    x = x,
+                    y = bottom + fill_height,
+                    z = window_z + 0.008,
+                ),
+                0.30,
+                0.012,
+                0.012,
+                theme.mix(vram_color, palette.text, 0.35),
+            )
+        ## The top cap is the coarse capacity ladder: used packages glow, free
+        ## ones stay near the activity tint, and the first partial package is
+        ## still visible at low usage.
+        let cap_color = theme.mix(chip_base, vram_color, 0.15 + 0.85 * fraction)
+        rl.draw_cube(
+            rl.Vector3(x = x, y = block_y + 0.086, z = block_z),
+            0.36,
+            0.014,
+            0.20,
+            cap_color,
         )
         chip += 1
 
@@ -1892,6 +1941,23 @@ function draw_fans(
         clock * speed,
         palette.accent2,
     )
+    ## A tower-style CPU fan east of the socket.  The open frame and ring keep
+    ## the core heat map readable, and a short bracket ties it to the socket.
+    let cpu_speed = 1.2 + double<-clamp_float(temperature - 30.0, 0.0, 60.0) * 0.07
+    draw_fan_vertical(
+        palette,
+        rl.Vector3(x = -0.8, y = BOARD_TOP + 0.74, z = CPU_Z),
+        0.68,
+        clock * cpu_speed,
+        palette.cpu_accent,
+    )
+    rl.draw_cube(
+        rl.Vector3(x = -1.62, y = BOARD_TOP + 0.44, z = CPU_Z),
+        0.40,
+        0.08,
+        0.12,
+        theme.dimmed(palette.panel_alt, 235),
+    )
 
 
 function draw_fan(
@@ -1952,6 +2018,96 @@ function draw_fan(
         let trailing = rl.Vector3(
             x = center.x + float<-(math.cos(next) * double<-radius * 0.92),
             y = hub.y,
+            z = center.z + float<-(math.sin(next) * double<-radius * 0.92),
+        )
+        rl.draw_triangle_3d(
+            hub,
+            leading,
+            trailing,
+            theme.dimmed(blade_color, 155),
+        )
+        rl.draw_triangle_3d(
+            hub,
+            trailing,
+            leading,
+            theme.dimmed(blade_color, 155),
+        )
+        rl.draw_cylinder_ex(hub, leading, 0.035, 0.015, 4, blade_color)
+        blade += 1
+
+
+## A vertical (tower-style) fan.  The frame is open and the disc is wireframe,
+## so a CPU fan can sit behind the socket without hiding the core heat map.
+function draw_fan_vertical(
+    palette: theme.Theme,
+    center: rl.Vector3,
+    radius: float,
+    phase: double,
+    color: rl.Color,
+) -> void:
+    let frame = theme.dimmed(palette.panel_alt, 235)
+    let edge = theme.dimmed(color, 130)
+    let span = radius * 2.0 + 0.16
+    let rail = rl.Vector3(x = center.x, y = center.y, z = center.z)
+    rl.draw_cube(
+        rl.Vector3(x = rail.x, y = rail.y + radius + 0.05, z = rail.z),
+        span,
+        0.06,
+        0.10,
+        frame,
+    )
+    rl.draw_cube(
+        rl.Vector3(x = rail.x, y = rail.y - radius - 0.05, z = rail.z),
+        span,
+        0.06,
+        0.10,
+        frame,
+    )
+    rl.draw_cube(
+        rl.Vector3(x = rail.x - radius - 0.05, y = rail.y, z = rail.z),
+        0.06,
+        span,
+        0.10,
+        frame,
+    )
+    rl.draw_cube(
+        rl.Vector3(x = rail.x + radius + 0.05, y = rail.y, z = rail.z),
+        0.06,
+        span,
+        0.10,
+        frame,
+    )
+    rl.draw_cylinder_wires_ex(
+        rl.Vector3(x = rail.x, y = rail.y, z = rail.z - 0.04),
+        rl.Vector3(x = rail.x, y = rail.y, z = rail.z + 0.04),
+        radius,
+        radius,
+        24,
+        edge,
+    )
+    let hub = rl.Vector3(x = rail.x, y = rail.y, z = rail.z)
+    rl.draw_cylinder_ex(
+        rl.Vector3(x = rail.x, y = rail.y, z = rail.z - 0.06),
+        rl.Vector3(x = rail.x, y = rail.y, z = rail.z + 0.06),
+        radius * 0.16,
+        radius * 0.16,
+        12,
+        theme.mix(palette.muted, color, 0.35),
+    )
+    rl.draw_sphere(hub, radius * 0.10, theme.mix(color, palette.text, 0.18))
+    let blade_color = theme.mix(palette.muted, color, 0.28)
+    var blade: int = 0
+    while blade < 7:
+        let angle = phase + double<-blade * (6.283185307 / 7.0)
+        let next = angle + 0.62
+        let leading = rl.Vector3(
+            x = center.x,
+            y = center.y + float<-(math.cos(angle) * double<-radius * 0.92),
+            z = center.z + float<-(math.sin(angle) * double<-radius * 0.92),
+        )
+        let trailing = rl.Vector3(
+            x = center.x,
+            y = center.y + float<-(math.cos(next) * double<-radius * 0.92),
             z = center.z + float<-(math.sin(next) * double<-radius * 0.92),
         )
         rl.draw_triangle_3d(
