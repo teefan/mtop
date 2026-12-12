@@ -249,7 +249,7 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 | First sample (identity pass) | 17–27 ms |
 | Hidden frame rate | 400–600 fps |
 | Release binary | 2.0 MB |
-| RSS | ~285 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
+| RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
 | Tests | 7 files, 33 tests, 0 failures |
 
 ## Status

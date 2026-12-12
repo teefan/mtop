@@ -94,7 +94,7 @@ Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~590 processes:
 | Frame rate, hidden | 400–600 fps |
 | Visible 1600×1000 frame | 60 fps target, no observed drops in the tour |
 | Release binary | 2.0 MB |
-| RSS | ~285 MB |
+| RSS | ~285–300 MB |
 | btop / Veil comparison | Veil (Raylib + libuv + Mesa) measured **289 MB** RSS on the same machine |
 
 The RSS number is dominated by the Raylib/GL/Mesa/driver baseline, not by MTop's
