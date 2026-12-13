@@ -202,6 +202,9 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - `scripts/install.sh` installs the release binary, desktop entry, and scalable
   icon under `PREFIX` (default `~/.local`) without sudo; `--uninstall` removes
   them.  `packaging/mtop.desktop` and `packaging/mtop.svg` are the assets.
+- Window geometry is saved as `window_w`/`window_h` on a normal interactive
+  exit and restored on launch, clamped to 1100×700…7680×4320.  Headless and
+  screenshot runs do not touch the config.
 
 ### Tests and docs
 
@@ -237,14 +240,17 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ## Measured
 
-- Release steady state: **4.5–7.3 ms** typical, ~600 processes; first sample
+- Release steady state: **4.5–7.6 ms** typical, ~600 processes; first sample
   29–80 ms (identity pass, hwmon discovery, and one slow read).
 - Debug steady state: ~10 ms.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
-- Latest clean UI-tour soaks: dashboard **6.18 ms**, mainboard **6.07 ms**.
-- Release gate: `./test.sh --full --release` → 13 files / 63 tests,
-  `sample_ms=5.85`, `slow=0`.
+- Final X11 UI tour under Xvfb: all seven screens plus dashboard **7.61 ms**
+  and mainboard **6.22 ms** soaks.
+- Release gate: `./test.sh --full --release` (smoke runs `--no-config`) →
+  13 files / 63 tests, `sample_ms=5.76`, `slow=0`.
+- Window geometry QA: 1280×800 restored from config, resized to 1440×900,
+  saved on `Q`; a 60-frame headless smoke left the config unchanged.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
   release during the final soaks.
 
@@ -285,7 +291,8 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
   external SIGKILL of MTop can orphan it.
 - Process tree roots are sorted by the active column; no collapse-all, no saved
   expansion.
-- No presets, no mouse-drag column resize, no saved window size.
+- No presets and no mouse-drag column resize. The window size is saved on a
+  normal interactive exit and restored on launch.
 - Compact layout is usable at 1100×700 but that is the minimum; 1280×800 is the
   comfortable floor.
 - Layout rectangles can land on fractional pixels when the window divides
@@ -299,7 +306,7 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 ## Next steps
 
 1. Manual daily-driver pass; watch for sample spikes over 40 ms under load.
-2. AMD GPU, laptop battery, and X11 QA.
+2. AMD GPU and laptop battery QA.
 3. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
-4. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
+4. Presets, collapse-all, and mouse-drag column widths.
 5. Tune the sensor worker cadence if EC/NVMe reads contend with foreground work.

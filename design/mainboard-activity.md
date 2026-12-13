@@ -292,11 +292,13 @@ it.  GPU-client accounting is not a pulse source and remains deferred.
 
 ## 8. Tier 1–3 evidence
 
-- `./test.sh --full --release`: 13 files / 63 tests, `sample_ms=5.85`,
+- `./test.sh --full --release`: 13 files / 63 tests, `sample_ms=5.76`,
   `slow=0`; the first sample is 29 ms in the warm case, up to ~80 ms when the
   EC path is cold.
-- Final UI-tour soaks: dashboard 6.18 ms, mainboard 6.07 ms, `slow=0`.
+- Final X11 UI-tour soaks: dashboard 7.61 ms, mainboard 6.22 ms, `slow=0`.
 - GPU hover capture: `clients 4 · 8.17 GiB VRAM` fits the panel.
+- Per-drive captures: M.2 model/temp/IOPS, SATA model/parts/mounts/IOPS, USB
+  model/parts all fit their panels.
 - A live I/O capture at 1600×1000 showed per-drive LEDs, queue marks, packet
   orbs, the Wi-Fi card with signal bars, and the `LAN 1G` label.
 - Xvfb hover captures: CPU `fan 1814 RPM · core max 81 °C`, DDR4

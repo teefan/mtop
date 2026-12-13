@@ -308,7 +308,9 @@ Search order:
 The built-in **mtop** theme is always present. Theme selection is persisted in
 `~/.config/mtop/mtop.conf`; unknown keys are preserved on save. The options
 panel (`O`) changes the theme, sample interval, history window, tree, inspector,
-mainboard, and pause state live.
+mainboard, and pause state live. The window size is saved on a normal
+interactive exit and restored on the next launch (clamped to the 1100×700
+minimum).
 
 ## Tests and UI tour
 
@@ -340,7 +342,7 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 
 | Metric | Value |
 |---|---|
-| Steady-state sample, ~630 processes | **4.5–7.3 ms** typical; 25 ms worst observed under host load |
+| Steady-state sample, ~630 processes | **4.5–7.6 ms** typical; 25 ms worst observed under host load |
 | First sample (identity + hwmon discovery + one slow read) | 29–80 ms |
 | Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
 | Release binary | 2.5 MB |
@@ -363,9 +365,9 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [x] GPU PCIe/P-state/throttle, per-client hover, NVMe link state,
   swap/writeback pulses
 - [x] Audio/per-core interrupt sparks and a real Wi-Fi card with signal bars
-- [x] btop theme import, options panel, config
+- [x] btop theme import, options panel, config, saved window geometry
 - [x] User-level install script, desktop entry, icon
-- [x] Hidden-window tour, screenshots, soak
+- [x] Hidden-window tour, screenshots, soak (Wayland and X11)
 - [ ] Manual daily-driver pass on a real desktop
 - [ ] AMD GPU verification on real hardware
 - [ ] Process presets and saved layouts

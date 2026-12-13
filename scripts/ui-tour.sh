@@ -25,7 +25,7 @@ shot() {
     env MT_MTOP_SMOKE_FRAMES=3600 \
         MT_MTOP_SCREENSHOT_FRAME=3300 \
         MT_MTOP_SCREENSHOT_PATH="$OUT/$name.png" \
-        "$@" "$BIN" >"$OUT/$name.log" 2>&1
+        "$@" "$BIN" --no-config >"$OUT/$name.log" 2>&1
     grep -q "mtop smoke frames=" "$OUT/$name.log" || {
         cat "$OUT/$name.log" >&2
         echo "ui-tour: $name produced no smoke line" >&2
@@ -48,7 +48,7 @@ shot filter env MT_MTOP_UI_FILTER=opencode
 shot tree env MT_MTOP_UI_TREE=1
 
 echo "mtop ui soak:"
-env MT_MTOP_SMOKE_FRAMES=1800 "$BIN" >"$OUT/soak.log" 2>&1
+env MT_MTOP_SMOKE_FRAMES=1800 "$BIN" --no-config >"$OUT/soak.log" 2>&1
 grep -q "slow=0" "$OUT/soak.log" || {
     cat "$OUT/soak.log" >&2
     echo "ui-tour: soak exceeded the sample budget" >&2
@@ -57,7 +57,7 @@ grep -q "slow=0" "$OUT/soak.log" || {
 grep "mtop smoke" "$OUT/soak.log"
 
 echo "mtop mainboard soak:"
-env MT_MTOP_SMOKE_FRAMES=1800 MT_MTOP_UI_MAINBOARD=1 "$BIN" >"$OUT/soak-3d.log" 2>&1
+env MT_MTOP_SMOKE_FRAMES=1800 MT_MTOP_UI_MAINBOARD=1 "$BIN" --no-config >"$OUT/soak-3d.log" 2>&1
 grep -q "slow=0" "$OUT/soak-3d.log" || {
     cat "$OUT/soak-3d.log" >&2
     echo "ui-tour: 3D soak exceeded the sample budget" >&2

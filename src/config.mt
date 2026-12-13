@@ -12,6 +12,12 @@ import std.vec as vec
 
 public const DEFAULT_INTERVAL_MS: int = 1000
 public const DEFAULT_GRAPH_SECONDS: int = 60
+public const DEFAULT_WINDOW_W: int = 1600
+public const DEFAULT_WINDOW_H: int = 1000
+public const MIN_WINDOW_W: int = 1100
+public const MIN_WINDOW_H: int = 700
+public const MAX_WINDOW_W: int = 7680
+public const MAX_WINDOW_H: int = 4320
 
 public struct Entry:
     ## A raw line.  `key` is empty for comments and blank lines.
@@ -28,6 +34,8 @@ public struct Config:
     proc_paused: bool
     show_details: bool
     mainboard: bool
+    window_w: int
+    window_h: int
     entries: vec.Vec[Entry]
 
 
@@ -43,6 +51,8 @@ extending Config:
             proc_paused = false,
             show_details = true,
             mainboard = false,
+            window_w = DEFAULT_WINDOW_W,
+            window_h = DEFAULT_WINDOW_H,
             entries = vec.Vec[Entry].create(),
         )
 
@@ -123,6 +133,10 @@ extending Config:
             this.show_details = parse_bool(value, true)
         else if key.equal("mainboard"):
             this.mainboard = parse_bool(value, false)
+        else if key.equal("window_w"):
+            this.window_w = clamp_window_w(parse.parse_int(value))
+        else if key.equal("window_h"):
+            this.window_h = clamp_window_h(parse.parse_int(value))
 
     ## Write the current settings back.  Every known key is updated in place;
     ## a missing key is appended.  Comments and unknown keys keep their order.
@@ -140,6 +154,12 @@ extending Config:
         this.set_entry("proc_paused", bool_text(this.proc_paused))
         this.set_entry("show_details", bool_text(this.show_details))
         this.set_entry("mainboard", bool_text(this.mainboard))
+        var width_buffer: str_buffer[16]
+        width_buffer.assign_format(f"#{this.window_w}")
+        this.set_entry("window_w", width_buffer.as_str())
+        var height_buffer: str_buffer[16]
+        height_buffer.assign_format(f"#{this.window_h}")
+        this.set_entry("window_h", height_buffer.as_str())
 
         var output = string.String.with_capacity(512)
         defer: output.release()
@@ -236,6 +256,22 @@ public function clamp_graph(value: int) -> int:
         return 30
     if value > 900:
         return 900
+    return value
+
+
+public function clamp_window_w(value: int) -> int:
+    if value < MIN_WINDOW_W:
+        return MIN_WINDOW_W
+    if value > MAX_WINDOW_W:
+        return MAX_WINDOW_W
+    return value
+
+
+public function clamp_window_h(value: int) -> int:
+    if value < MIN_WINDOW_H:
+        return MIN_WINDOW_H
+    if value > MAX_WINDOW_H:
+        return MAX_WINDOW_H
     return value
 
 

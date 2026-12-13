@@ -126,8 +126,8 @@ function main(args: span[str]) -> int:
         frame_buffer.assign_format(f"#{screenshot_frame}")
         let _ = env.set("MT_MTOP_SCREENSHOT_FRAME", frame_buffer.as_str(), 1)
 
-    var window_w = mtop.WINDOW_W
-    var window_h = mtop.WINDOW_H
+    var window_w = settings.window_w
+    var window_h = settings.window_h
     match env.get("MT_MTOP_WINDOW_W"):
         Option.some as value:
             if value.value.len > 0:

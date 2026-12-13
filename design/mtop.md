@@ -97,6 +97,7 @@ A UI module never reads `/proc`. A parser never opens a window.
 
 - Default sample interval: **1 s** (configurable 250 ms–10 s).
 - Default graph window: **60 s** (configurable 30–900 s).
+- Default window: **1600×1000** (minimum 1100×700); size is persisted.
 - Sampling happens on the UI thread at a scheduled frame. `/proc` reads are
   cheap; the app reports the measured sample time in the footer.
 - Process names, users, and command lines are cached by PID and reread only
@@ -344,6 +345,8 @@ proc_reverse=false
 proc_paused=false
 show_details=true
 mainboard=false
+window_w=1600
+window_h=1000
 ```
 
 Unknown keys are preserved on save so a newer build does not erase settings.
@@ -358,7 +361,7 @@ Unknown keys are preserved on save so a newer build does not erase settings.
 | Memory | app delta small; Raylib/Mesa baseline dominates RSS |
 | Binary | ≤ 12 MB debug, ≤ 4 MB release |
 
-Measured steady-state sampling is 4.5–7.3 ms typical at ~630 processes.  A busy
+Measured steady-state sampling is 4.5–7.6 ms typical at ~630 processes.  A busy
 host can occasionally make one wall-clock sample ~25 ms; the hidden smoke's
 40 ms ceiling is the gate, not the 12 ms target.
 
@@ -384,7 +387,8 @@ than hiding the stall in a faster parser.
   sentinels, and compute-client batch accounting.
 - `tests/format_test.mt` — bytes, rates, durations, temperatures, percentages.
 - `tests/theme_test.mt` — btop theme parsing, hex colors, fallback.
-- `tests/config_test.mt` — defaults, unknown-key preservation, round trip.
+- `tests/config_test.mt` — defaults, window clamping, unknown-key
+  preservation, round trip.
 - `tests/history_test.mt` — ring-buffer ordering and min/max.
 - `tests/proc_test.mt` — CPU% math, sorting, tree flattening, filter match.
 - `tests/board_test.mt` — packet/activity levels, paths, signal bars, pulse size.
@@ -445,7 +449,8 @@ check in v0.1. Those are not monitor decisions; the parity table is explicit.
 - [x] 3D mainboard: core heat, real DIMM slots, GPU die, drive fill cages,
       packets, hover
 - [x] btop theme import and config persistence
+- [x] Window geometry persistence
 - [x] Hidden-window screenshots and soak
 - [x] Feasibility report
+- [x] Worker-thread sampler for the slow hwmon banks
 - [ ] Manual daily-driver pass on a real desktop
-- [ ] Worker-thread sampler if the 12 ms budget is exceeded

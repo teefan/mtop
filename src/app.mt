@@ -23,10 +23,6 @@ import ui.procs as procs_ui
 import ui.theme as theme
 import view
 
-public const WINDOW_W: int = 1600
-public const WINDOW_H: int = 1000
-public const WINDOW_MIN_W: int = 1100
-public const WINDOW_MIN_H: int = 700
 public const VERSION: str = "0.1.0"
 
 public struct App:
@@ -54,6 +50,8 @@ public struct App:
     screenshot_path: string.String
     screenshot_done: bool
     window_configured: bool
+    last_width: int
+    last_height: int
 
 
 extending App:
@@ -71,7 +69,7 @@ extending App:
             themes = themes,
             palette = themes.theme_for(initial_theme),
             theme_name = string.String.from_str(initial_theme),
-            layout = layout.compute(WINDOW_W, WINDOW_H),
+            layout = layout.compute(settings.window_w, settings.window_h),
             board_state = board.State.create(),
             clock = 0.0,
             last_sample_clock = -1000.0,
@@ -90,6 +88,8 @@ extending App:
             ),
             screenshot_done = false,
             window_configured = false,
+            last_width = settings.window_w,
+            last_height = settings.window_h,
         )
         app.view.tree = settings.proc_tree
         app.view.paused = settings.proc_paused
@@ -362,8 +362,12 @@ extending App:
         rl.begin_drawing()
         if not this.window_configured:
             this.window_configured = true
-            rl.set_window_min_size(WINDOW_MIN_W, WINDOW_MIN_H)
+            rl.set_window_min_size(
+                config.MIN_WINDOW_W, config.MIN_WINDOW_H
+            )
         this.layout = layout.compute(frame.width, frame.height)
+        this.last_width = frame.width
+        this.last_height = frame.height
         font.ensure()
         if not this.gui_theme_name.as_str().equal(this.theme_name.as_str()):
             apply_gui_theme(this.palette)
@@ -698,7 +702,14 @@ extending App:
         smoke.append_format(f" slow=#{this.slow_samples}")
         smoke.append_format(f" theme=#{this.theme_name.as_str()}")
         io.print_line(smoke.as_str())
-        let _ = headless_frames
+        if (
+            headless_frames == 0
+            and this.screenshot_path.len() == 0
+            and this.config_path.len() > 0
+        ):
+            this.config.window_w = config.clamp_window_w(this.last_width)
+            this.config.window_h = config.clamp_window_h(this.last_height)
+            this.config.save(this.config_path.as_str())
         var verdict = 0
         if procs == 0 and this.samples > 0:
             verdict = 1

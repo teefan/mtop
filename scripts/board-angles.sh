@@ -26,7 +26,7 @@ while read -r name yaw pitch dist; do
         MT_MTOP_SMOKE_FRAMES=700 \
         MT_MTOP_SCREENSHOT_FRAME=640 \
         MT_MTOP_SCREENSHOT_PATH="$OUT/$name.png" \
-        "$BIN" >"$OUT/$name.log" 2>&1
+        "$BIN" --no-config >"$OUT/$name.log" 2>&1
     grep -q "mtop smoke frames=" "$OUT/$name.log" || {
         cat "$OUT/$name.log" >&2
         echo "board-angles: $name produced no smoke line" >&2

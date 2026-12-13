@@ -15,6 +15,8 @@ function test_defaults() -> void:
     expect_eq(settings.graph_seconds, 60)
     expect(settings.proc_reverse)
     expect(not settings.mainboard)
+    expect_eq(settings.window_w, 1600)
+    expect_eq(settings.window_h, 1000)
 
 
 @[test]
@@ -31,6 +33,8 @@ function test_parse() -> void:
         + "proc_reverse=false\n"
         + "show_details=false\n"
         + "mainboard=true\n"
+        + "window_w=1280\n"
+        + "window_h=800\n"
         + "future_key=kept\n",
     )
     expect_eq(settings.theme.as_str(), "nord")
@@ -41,6 +45,8 @@ function test_parse() -> void:
     expect(not settings.proc_reverse)
     expect(not settings.show_details)
     expect(settings.mainboard)
+    expect_eq(settings.window_w, 1280)
+    expect_eq(settings.window_h, 800)
 
 
 @[test]
@@ -51,6 +57,12 @@ function test_clamps() -> void:
     expect_eq(config.clamp_graph(1), 30)
     expect_eq(config.clamp_graph(120), 120)
     expect_eq(config.clamp_graph(5000), 900)
+    expect_eq(config.clamp_window_w(100), 1100)
+    expect_eq(config.clamp_window_w(1440), 1440)
+    expect_eq(config.clamp_window_w(99999), 7680)
+    expect_eq(config.clamp_window_h(100), 700)
+    expect_eq(config.clamp_window_h(900), 900)
+    expect_eq(config.clamp_window_h(99999), 4320)
 
 
 @[test]
@@ -72,6 +84,8 @@ function test_round_trip_keeps_unknown() -> void:
     settings.theme.assign("gruvbox")
     settings.interval_ms = 750
     settings.mainboard = true
+    settings.window_w = 1440
+    settings.window_h = 900
     settings.save(file.as_str())
 
     match fs.read_text(file.as_str()):
@@ -82,6 +96,8 @@ function test_round_trip_keeps_unknown() -> void:
             expect(parse.find(text.as_str(), "theme=gruvbox").is_some())
             expect(parse.find(text.as_str(), "interval_ms=750").is_some())
             expect(parse.find(text.as_str(), "mainboard=true").is_some())
+            expect(parse.find(text.as_str(), "window_w=1440").is_some())
+            expect(parse.find(text.as_str(), "window_h=900").is_some())
         Result.failure as failure:
             var error = failure.error
             defer: error.release()
@@ -93,4 +109,6 @@ function test_round_trip_keeps_unknown() -> void:
     expect_eq(reloaded.theme.as_str(), "gruvbox")
     expect_eq(reloaded.interval_ms, 750)
     expect(reloaded.mainboard)
+    expect_eq(reloaded.window_w, 1440)
+    expect_eq(reloaded.window_h, 900)
     let _ = fs.remove(file.as_str())

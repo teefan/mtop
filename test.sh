@@ -43,7 +43,7 @@ if [ "$FULL" = "1" ]; then
     WORK="$(mktemp -d "${TMPDIR:-/tmp}/mtop-gate-XXXXXX")"
     trap 'rm -rf "$WORK"' EXIT
     "$MTC_BIN" build . --profile "$PROFILE" -o "$WORK/mtop"
-    MT_MTOP_SMOKE_FRAMES=600 "$WORK/mtop" >"$WORK/smoke.log" 2>&1
+    MT_MTOP_SMOKE_FRAMES=600 "$WORK/mtop" --no-config >"$WORK/smoke.log" 2>&1
     grep -q "mtop smoke frames=" "$WORK/smoke.log" || {
         cat "$WORK/smoke.log" >&2
         exit 1
