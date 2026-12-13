@@ -24,22 +24,24 @@ jobs:
       # The pinned mtc release links OpenSSL 3, while Arch defaults to OpenSSL
       # 4; run the checks in an Arch container with the documented openssl-3
       # compat package so the runtime contract is exercised.
+      #
+      # The compiler is extracted outside /work: "mtc check ." must not scan
+      # the unpacked toolchain docs and examples.  The inner script arrives on
+      # stdin via a quoted heredoc so no shell quoting can split it.
       - name: Run checks in Arch
         env:
           MTC_VERSION: "0.31.1"
         run: |
-          docker run --rm \
+          docker run --rm -i \
             -v "$GITHUB_WORKSPACE:/work" \
             -w /work \
             -e MTC_VERSION \
             archlinux:base-devel \
-            bash -euxo pipefail -c '
+            bash -euxo pipefail -s <<'INNER'
               pacman -Syu --noconfirm --needed \
                 alsa-lib cmake curl git glfw libglvnd libx11 libxcursor \
                 libxi libxinerama libxrandr libxkbcommon mesa openssl openssl-3 \
                 ninja pkgconf ttf-dejavu
-              # Keep the compiler outside /work: "mtc check ." must not scan
-              # the unpacked toolchain's own docs and examples.
               mkdir -p /opt/mtc
               curl -fsSL -o /tmp/mtc.tar.gz \
                 "https://github.com/teefan/mt-lang/releases/download/v${MTC_VERSION}/mtc-${MTC_VERSION}-linux-x86_64.tar.gz"
@@ -47,7 +49,7 @@ jobs:
               export MTC_BIN="/opt/mtc/mtc-${MTC_VERSION}-linux-x86_64/bin/mtc"
               "$MTC_BIN" version
               ./scripts/check-toolchain.sh
-            '
+          INNER
 
   tour:
     name: Hidden-window UI tour
@@ -62,19 +64,17 @@ jobs:
           MTC_VERSION: "0.31.1"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          docker run --rm \
+          docker run --rm -i \
             -v "$GITHUB_WORKSPACE:/work" \
             -w /work \
             -e MTC_VERSION \
             -e LIBGL_ALWAYS_SOFTWARE \
             archlinux:base-devel \
-            bash -euxo pipefail -c '
+            bash -euxo pipefail -s <<'INNER'
               pacman -Syu --noconfirm --needed \
                 alsa-lib cmake curl git glfw libglvnd libx11 libxcursor \
                 libxi libxinerama libxrandr libxkbcommon mesa openssl openssl-3 \
                 ninja pkgconf ttf-dejavu xorg-server-xvfb
-              # Keep the compiler outside /work: "mtc check ." must not scan
-              # the unpacked toolchain's own docs and examples.
               mkdir -p /opt/mtc
               curl -fsSL -o /tmp/mtc.tar.gz \
                 "https://github.com/teefan/mt-lang/releases/download/v${MTC_VERSION}/mtc-${MTC_VERSION}-linux-x86_64.tar.gz"
@@ -83,4 +83,4 @@ jobs:
               "$MTC_BIN" version
               xvfb-run -a -s "-screen 0 1600x1000x24" \
                 ./scripts/ui-tour.sh /tmp/mtop-ui-tour
-            '
+          INNER

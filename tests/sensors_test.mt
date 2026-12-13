@@ -69,7 +69,10 @@ function test_live_discovery() -> void:
     if state.dimm_count > 0:
         expect(state.dimm_max() > -100.0 and state.dimm_max() < 200.0)
     if state.nvme_count > 0:
-        expect(state.nvme_c[0] > -100.0 and state.nvme_c[0] < 200.0)
+        # A discovered controller can expose hwmon without a readable
+        # composite temp; that reports the -1000 sentinel, not a value.
+        let temp = state.nvme_c[0]
+        expect(temp == -1000.0 or (temp > -100.0 and temp < 200.0))
 
 
 @[test]
