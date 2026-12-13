@@ -37,11 +37,13 @@ jobs:
                 alsa-lib cmake curl git glfw libglvnd libx11 libxcursor \
                 libxi libxinerama libxrandr libxkbcommon mesa openssl openssl-3 \
                 ninja pkgconf ttf-dejavu
-              mkdir -p .toolchain
+              # Keep the compiler outside /work: "mtc check ." must not scan
+              # the unpacked toolchain's own docs and examples.
+              mkdir -p /opt/mtc
               curl -fsSL -o /tmp/mtc.tar.gz \
                 "https://github.com/teefan/mt-lang/releases/download/v${MTC_VERSION}/mtc-${MTC_VERSION}-linux-x86_64.tar.gz"
-              tar -xzf /tmp/mtc.tar.gz -C .toolchain
-              export MTC_BIN="/work/.toolchain/mtc-${MTC_VERSION}-linux-x86_64/bin/mtc"
+              tar -xzf /tmp/mtc.tar.gz -C /opt/mtc
+              export MTC_BIN="/opt/mtc/mtc-${MTC_VERSION}-linux-x86_64/bin/mtc"
               "$MTC_BIN" version
               ./scripts/check-toolchain.sh
             '
@@ -70,11 +72,13 @@ jobs:
                 alsa-lib cmake curl git glfw libglvnd libx11 libxcursor \
                 libxi libxinerama libxrandr libxkbcommon mesa openssl openssl-3 \
                 ninja pkgconf ttf-dejavu xorg-server-xvfb
-              mkdir -p .toolchain
+              # Keep the compiler outside /work: "mtc check ." must not scan
+              # the unpacked toolchain's own docs and examples.
+              mkdir -p /opt/mtc
               curl -fsSL -o /tmp/mtc.tar.gz \
                 "https://github.com/teefan/mt-lang/releases/download/v${MTC_VERSION}/mtc-${MTC_VERSION}-linux-x86_64.tar.gz"
-              tar -xzf /tmp/mtc.tar.gz -C .toolchain
-              export MTC_BIN="/work/.toolchain/mtc-${MTC_VERSION}-linux-x86_64/bin/mtc"
+              tar -xzf /tmp/mtc.tar.gz -C /opt/mtc
+              export MTC_BIN="/opt/mtc/mtc-${MTC_VERSION}-linux-x86_64/bin/mtc"
               "$MTC_BIN" version
               xvfb-run -a -s "-screen 0 1600x1000x24" \
                 ./scripts/ui-tour.sh /tmp/mtop-ui-tour
