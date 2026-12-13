@@ -178,13 +178,14 @@ mtop [options]
 Headless runs never map a window and print one machine-readable line:
 
 ```text
-mtop smoke frames=1800 samples=31 procs=580 first_ms=71.6 sample_ms=4.6 slow=0 theme=mtop
+mtop smoke frames=1800 samples=31 procs=628 first_ms=29.3 sample_ms=7.3 slow=0 theme=mtop
 ```
 
-`first_ms` is the one-time identity pass over every PID plus hwmon discovery.
-`sample_ms` is the steady-state maximum; `slow` counts samples over 40 ms.
-Slow EC, SMBus, and NVMe thermal banks are cached and refreshed on a
-60-second phase, because one read can block for tens of milliseconds.
+`first_ms` is the one-time identity pass over every PID, hwmon discovery, and
+one slow read; a cold EC path can push it to ~80 ms.  `sample_ms` is the
+steady-state maximum; `slow` counts samples over 40 ms.  Slow EC, SMBus, and
+NVMe thermal banks are read by a worker thread every second and published as a
+mutex-protected scalar snapshot, so they never block the sample path.
 
 ## Data sources
 
@@ -210,6 +211,7 @@ Slow EC, SMBus, and NVMe thermal banks are cached and refreshed on a
 | Users | `/etc/passwd` |
 | Battery | `/sys/class/power_supply/BAT*/` |
 | NVIDIA GPU | `nvidia-smi -lms 1000` (streamed; utilization, memory, clocks, power, fan, encoder/decoder, PCIe link, P-state, throttle reasons) |
+| NVIDIA GPU clients | `nvidia-smi --query-compute-apps` (separate 5 s hover stream) |
 | AMD GPU | `/sys/class/drm/card*/device/` |
 
 ## Architecture
@@ -260,7 +262,7 @@ still passes.
 | `src/data/wireless.mt` | Wi-Fi link quality from `/proc/net/wireless` |
 | `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
 | `src/ui/board.mt` | The 3D mainboard scene, camera, packets, HUD, hover |
-| `tests/` | 13 files / 62 tests: parsers, DIMM inventory, sensors, interrupts, wireless, drive classification, disk/network activity, GPU telemetry, format, history, proc, theme, config, board math, real `/proc` |
+| `tests/` | 13 files / 63 tests: parsers, DIMM inventory, sensors, interrupts, wireless, drive classification, disk/network activity, GPU telemetry and clients, format, history, proc, theme, config, board math, real `/proc` |
 | `design/mtop.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `design/mainboard-activity.md` | Board activity sources, animation mapping, roadmap |
@@ -324,12 +326,12 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 
 | Metric | Value |
 |---|---|
-| Steady-state sample, ~630 processes | **4.5–6.9 ms** typical; 25 ms worst observed under host load |
-| First sample (identity + hwmon discovery) | 30–76 ms |
+| Steady-state sample, ~630 processes | **4.5–7.3 ms** typical; 25 ms worst observed under host load |
+| First sample (identity + hwmon discovery + one slow read) | 29–80 ms |
 | Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
 | Release binary | 2.5 MB |
 | RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
-| Tests | 13 files, 62 tests, 0 failures |
+| Tests | 13 files, 63 tests, 0 failures |
 
 ## Status
 
@@ -343,7 +345,8 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [x] GPU die: aggregate SM lanes, VRAM activity, NVENC/NVDEC, power, real fan
 - [x] Real DIMM slots and internal/external drive cages with fill
 - [x] Real fan RPM, per-core/DIMM/NVMe/VRM/chipset thermal tint, throttle flash
-- [x] GPU PCIe/P-state/throttle, NVMe link state, swap/writeback pulses
+- [x] GPU PCIe/P-state/throttle, per-client hover, NVMe link state,
+  swap/writeback pulses
 - [x] Audio/per-core interrupt sparks and a real Wi-Fi card with signal bars
 - [x] btop theme import, options panel, config
 - [x] Hidden-window tour, screenshots, soak

@@ -32,9 +32,9 @@ data. A sensor that is absent hides; a schematic aggregate is labelled as such.
    live in `src/data/`.
 4. **Cheap and cached.** Reuse files MTop already reads. Cache sysfs paths at
    discovery time; use fixed buffers for per-sample sensor reads.
-5. **Non-blocking.** Never spawn a process on the frame path. The NVIDIA stream
-   stays the only long-lived child; one-shot GPU client queries are slow polls,
-   not per-frame work.
+5. **Non-blocking.** Never spawn a process on the frame path. The NVIDIA
+   telemetry and client streams are long-lived children; their stdout is read
+   non-blocking, and no other process is spawned per frame.
 6. **Graceful absence.** Missing hwmon labels, a missing battery, an AMD card,
    or a virtual interface must not break the board.
 7. **Visual scaling is explicit.** Fan RPM and packet counts are scaled for
@@ -69,11 +69,12 @@ data. A sensor that is absent hides; a schematic aggregate is labelled as such.
 | NVMe temperature | `nvme` composite | M.2 tint; per-drive hover |
 | CPU throttling | `thermal_throttle/*_count` | Package warning flash |
 
-The slow banks are cached and staggered on a 60-second phase.  The unlabelled
-`nct6798` fan and PWM banks are skipped: a traced read reached 133 ms, and the
-maximum of seven unlabelled headers is not a CPU fan.
+A worker thread owns the slow banks (EC, SMBus, NVMe) and publishes a scalar
+snapshot under a mutex every second; the sample path only copies that snapshot.
+The unlabelled `nct6798` fan and PWM banks are skipped: a traced read reached
+133 ms, and the maximum of seven unlabelled headers is not a CPU fan.
 
-### Tier 3 — implemented, except GPU clients
+### Tier 3 — implemented
 
 | Signal | Source | Board use |
 |---|---|---|
@@ -82,13 +83,15 @@ maximum of seven unlabelled headers is not a CPU fan.
 | Wi-Fi signal | `/proc/net/wireless` | Wi-Fi card / antenna bars |
 | GPU PCIe link | `nvidia-smi` link fields | Lane count and generation |
 | GPU P-state / clocks / throttle | `nvidia-smi` extra fields | Clock shimmer, hover, warning |
-| GPU clients | slow `--query-compute-apps` | Deferred: hover only, needs a second process |
+| GPU clients | `nvidia-smi --query-compute-apps -lms 5000` | Hover: client count and VRAM |
 | NVMe PCIe link | `/sys/bus/pci/devices/*/current_link_*` | M.2 lane bar and hover |
 
 Interrupts only classify device lines (`snd_hda_intel`, `iwlwifi`, `nvidia`,
 `nvme`, `xhci_hcd`, wired network); timer and IPI lines are ignored.  The Wi-Fi
 card is hidden when `/proc/net/wireless` has no interface.  Swap and writeback
 pulses are unit-tested but this machine has no active swap to exercise them.
+GPU clients are a separate five-second stream because `nvidia-smi` accepts only
+one `--query-*` switch; the hover shows count and total VRAM, not process names.
 
 ## 4. Tier 1 data model
 
@@ -138,10 +141,12 @@ temperatures in Celsius, fan RPM raw, and the package throttle counter.
 - `nvme` supplies the composite temperature per controller.
 - `thermal_throttle/package_throttle_count` supplies the per-sample delta.
 
-Slow banks (EC, SMBus, NVMe) are refreshed on a 60-second phase: chipset/VRM/
-fan at phase 0, DIMM at 40, NVMe at 50.  Core temperatures and throttle deltas
-stay per-sample.  A live test asserts sensor values are in a 0–200 °C range,
-which catches a millidegree scaling regression.
+The slow banks (EC, SMBus, NVMe) live in a `SlowContext`.  A worker thread reads
+them every second and publishes a `SlowData` scalar snapshot under a mutex; the
+main `Sensors.refresh` only copies that snapshot.  The first refresh still does
+discovery and one synchronous slow read so the board has values immediately.
+Core temperatures and throttle deltas stay per-sample.  A live test asserts
+sensor values are in a 0–200 °C range, which catches a millidegree regression.
 
 ### Memory, interrupt, and wireless data (tier 3)
 
@@ -158,6 +163,12 @@ The NVIDIA CSV now has 25 fields: the original 13 plus P-state, current/max
 PCIe generation and width, instant power, max graphics/memory clocks, and four
 clock-throttle reasons.  `parse_nvidia_line` rejects a short line, keeps `[N/A]`
 sentinels, and treats only `Active` as a throttle bit.
+
+A second `nvidia-smi --query-compute-apps=pid,used_memory -lms 5000` stream
+feeds the hover.  Each batch repeats the full client list, so the parser starts
+a new batch on a repeated first PID, a descending PID, or a gap over four
+seconds.  A batch older than 15 seconds is cleared.  The stream does not affect
+the card animation.
 
 `src/data/sensors.mt` reads the NVMe controller's PCI
 `current_link_speed`/`current_link_width` at discovery and stores generation
@@ -207,7 +218,8 @@ schematic, the count and generation color are real.
   generation color; generation 3 and newer are green, older links cyan.
 - The SM-lane shimmer speed follows `sm_clock / max_graphics_clock`.
 - A red card outline appears when power or thermal throttling is active; idle
-  is not a warning.  Hover adds `300/2205 MHz · x16 g1 · P8`.
+  is not a warning.  Hover adds `300/2205 MHz · x16 g1 · P8`, and a third line
+  `clients N · X GiB VRAM` when the compute-app stream has a current batch.
 
 ### Memory causality
 
@@ -244,9 +256,9 @@ it.  GPU-client accounting is not a pulse source and remains deferred.
   aggregate it rather than claiming a slot mapping.
 - hwmon temperature inputs are millidegrees Celsius; fan inputs are RPM.  The
   two must not share a scaling path.
-- EC, SMBus, and NVMe thermal reads can block for 50–80 ms.  They are cached
-  and refreshed on a 60-second phase, so one real-use sample per minute may
-  exceed the 40 ms smoke budget; the soak window does not hit those phases.
+- EC, SMBus, and NVMe thermal reads can block for 50–80 ms.  They run on a
+  worker thread and never block the main sample; the first sample still pays
+  discovery and one synchronous slow read.
 - The unlabelled nct6798 fan/PWM banks are skipped rather than presented as a
   CPU fan.  NVMe uses the composite sensor, not the controller hotspot.
 - Interrupt sparks classify by device name and ignore timer/IPI lines; they are
@@ -273,13 +285,15 @@ it.  GPU-client accounting is not a pulse source and remains deferred.
 - Hover text stays inside its panel and reports the new values.
 - Steady-state sample time stays comfortably below the 40 ms smoke ceiling.
   The first sample may be higher because it pays the one-time hwmon/EC
-  discovery; slow thermal banks are cached on a 60-second phase.
+  discovery and first slow read; later slow reads run on the worker thread.
 
 ## 8. Tier 1–3 evidence
 
-- `./test.sh --full --release`: 13 files / 62 tests, `sample_ms=5.84`,
-  `slow=0`; the first sample is 30–76 ms because it pays hwmon/EC discovery.
-- Final UI-tour soaks: dashboard 6.89 ms, mainboard 5.98 ms, `slow=0`.
+- `./test.sh --full --release`: 13 files / 63 tests, `sample_ms=5.85`,
+  `slow=0`; the first sample is 29 ms in the warm case, up to ~80 ms when the
+  EC path is cold.
+- Final UI-tour soaks: dashboard 6.18 ms, mainboard 6.07 ms, `slow=0`.
+- GPU hover capture: `clients 4 · 8.17 GiB VRAM` fits the panel.
 - A live I/O capture at 1600×1000 showed per-drive LEDs, queue marks, packet
   orbs, the Wi-Fi card with signal bars, and the `LAN 1G` label.
 - Xvfb hover captures: CPU `fan 1814 RPM · core max 81 °C`, DDR4
@@ -296,12 +310,10 @@ it.  GPU-client accounting is not a pulse source and remains deferred.
 
 ## 9. Follow-ups
 
-1. Worker-thread sampler for the slow EC/NVMe/SMBus banks so thermal values can
-   refresh faster without a blocking sample.
-2. Optional GPU-client hover via a slow `nvidia-smi --query-compute-apps` poll;
-   keep it out of the animation path.
-3. Add per-drive hover detail for model, partition count, temperature.
-4. Revisit the 48-slot pulse budget if swap/disk/network activity saturates it;
+1. Add per-drive hover detail for model, partition count, temperature.
+2. Revisit the 48-slot pulse budget if swap/disk/network activity saturates it;
    per-kind quotas may need a token bucket rather than a fixed spawn cap.
-5. Hardware QA for AMD GPUs, laptops, and X11; Wi-Fi and audio only appear when
+3. Hardware QA for AMD GPUs, laptops, and X11; Wi-Fi and audio only appear when
    the hardware is present.
+4. Tune the worker cadence if the slow EC/NVMe reads contend with foreground
+   work; one second is the current trade-off.

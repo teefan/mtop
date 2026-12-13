@@ -1,7 +1,7 @@
 # MTop handoff
 
 **Last touched:** 2026-12-13
-**State:** v0.1 working monitor, **62 tests green**, hidden-window tour and
+**State:** v0.1 working monitor, **63 tests green**, hidden-window tour and
 six-angle mainboard QA green.
 
 ## Read this first
@@ -60,9 +60,10 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
   CPU fan; `jc42` supplies the four DIMM sensors; `nvme` supplies the composite
   drive temperature; the CPU package throttle count comes from
   `thermal_throttle/package_throttle_count`.
-- Slow banks are cached and staggered on a 60-second phase (chipset/VRM/fan at
-  0, DIMM at 40, NVMe at 50) because a single EC, SMBus, or NVMe read can block
-  for 50–80 ms.  Core temperatures and throttle deltas remain per-sample.
+- A worker thread owns the slow banks (chipset/VRM/fan, DIMM, NVMe) and
+  publishes a scalar snapshot under a mutex every second.  The sample path only
+  copies that snapshot; the first sample still does discovery and one
+  synchronous slow read.  Core temperatures and throttle deltas stay per-sample.
 - The unlabelled nct6798 fan and PWM banks are skipped: tracing showed reads
   up to 133 ms, and the max of seven unlabelled headers is not a CPU fan.
   The labelled ASUS CPU fan drives the tower fan animation; boards without a
@@ -102,11 +103,12 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - `src/data/sensors.mt` reads the NVMe PCI device `current_link_speed` and
   `current_link_width`; the M.2 sticks get a four-lane bar and the hover gains
   `x4 g3`.
-- Tests grew to **13 files / 62 tests**, adding `tests/irq_test.mt`,
-  `tests/wireless_test.mt`, PCIe/pstate and memory-activity cases, and the swap
-  path orthogonality check.
-- GPU per-client accounting is deliberately not implemented: it needs a second
-  slow `nvidia-smi` process and is hover-only, not animation.
+- GPU per-client accounting uses a second `nvidia-smi
+  --query-compute-apps=pid,used_memory -lms 5000` stream.  The hover gains
+  `clients N · X GiB VRAM`; it is hover-only and never feeds the animation.
+- Tests grew to **13 files / 63 tests**, adding `tests/irq_test.mt`,
+  `tests/wireless_test.mt`, GPU client-batch parsing, PCIe/pstate and
+  memory-activity cases, and the swap path orthogonality check.
 
 ### GPU full pass
 
@@ -193,7 +195,7 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ### Tests and docs
 
-- 13 test files / **62 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`,
+- 13 test files / **63 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`,
   `tests/sensors_test.mt`, `tests/irq_test.mt`, `tests/wireless_test.mt`;
   drive bus classification in `tests/parse_test.mt`; chip-fill math and signal
   bars in `tests/board_test.mt`; disk/memory/network activity deltas in
@@ -225,14 +227,14 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ## Measured
 
-- Release steady state: **4.5–6.9 ms** typical, ~600 processes; first sample
-  30–76 ms (identity pass plus one-time hwmon/EC discovery).
+- Release steady state: **4.5–7.3 ms** typical, ~600 processes; first sample
+  29–80 ms (identity pass, hwmon discovery, and one slow read).
 - Debug steady state: ~10 ms.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
-- Latest clean UI-tour soaks: dashboard **6.89 ms**, mainboard **5.98 ms**.
-- Release gate: `./test.sh --full --release` → 13 files / 62 tests,
-  `sample_ms=5.84`, `slow=0`.
+- Latest clean UI-tour soaks: dashboard **6.18 ms**, mainboard **6.07 ms**.
+- Release gate: `./test.sh --full --release` → 13 files / 63 tests,
+  `sample_ms=5.85`, `slow=0`.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
   release during the final soaks.
 
@@ -248,10 +250,9 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - External classification is USB-driven; an eSATA drive can look internal.
 - Package fill is system-wide because DRAM interleaves; there is no per-stick
   used counter.
-- ASUS EC, SMBus, and NVMe thermal reads can block for 50–80 ms. They are
-  cached and refreshed on a 60-second phase; a slow refresh can still push one
-  real-use sample over the 40 ms smoke budget. A worker-thread sampler is the
-  next step for faster thermal updates.
+- ASUS EC, SMBus, and NVMe thermal reads can block for 50–80 ms. They now run
+  on a worker thread and never block the main sample. The first sample still
+  pays discovery and one synchronous slow read.
 - Unlabelled nct6798 fan/PWM banks are skipped (reads reached 133 ms). The
   labelled ASUS CPU fan drives the tower; boards without a labelled CPU fan
   fall back to the temperature curve.
@@ -287,11 +288,9 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ## Next steps
 
-1. Worker-thread sampler for the slow EC/NVMe/SMBus banks so thermal values can
-   refresh faster without a blocking sample.
-2. Optional GPU client hover via a slow `nvidia-smi --query-compute-apps` poll.
-3. Manual daily-driver pass; watch for sample spikes over 40 ms under load.
-4. AMD GPU, laptop battery, and X11 QA.
-5. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
-6. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
-7. Install script, desktop entry, icon.
+1. Manual daily-driver pass; watch for sample spikes over 40 ms under load.
+2. AMD GPU, laptop battery, and X11 QA.
+3. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
+4. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
+5. Install script, desktop entry, icon.
+6. Tune the sensor worker cadence if EC/NVMe reads contend with foreground work.

@@ -72,3 +72,23 @@ function test_nvidia_missing_fields() -> void:
     expect(not state.throttle_idle)
     expect(not state.throttled())
     expect(not gpu.parse_nvidia_line(ref_of(state), "GPU, 1, 2"))
+
+
+@[test]
+function test_compute_apps() -> void:
+    var state = gpu.GpuState.create()
+    defer: state.release()
+    expect(gpu.parse_compute_app_line(ref_of(state), "1763, 34"))
+    expect_eq(state.client_count, 1)
+    let first_mib: ulong = 34 * 1024 * 1024
+    expect_eq(state.client_memory, first_mib)
+    expect(gpu.parse_compute_app_line(ref_of(state), "4011573, 714"))
+    expect_eq(state.client_count, 2)
+    let both_mib: ulong = (34 + 714) * 1024 * 1024
+    expect_eq(state.client_memory, both_mib)
+    ## A repeated first PID is the next nvidia-smi batch, not a third client.
+    expect(gpu.parse_compute_app_line(ref_of(state), "1763, 34"))
+    expect_eq(state.client_count, 1)
+    expect_eq(state.client_memory, first_mib)
+    expect(not gpu.parse_compute_app_line(ref_of(state), "not-a-pid, 4"))
+    expect(not gpu.parse_compute_app_line(ref_of(state), "0, 4"))

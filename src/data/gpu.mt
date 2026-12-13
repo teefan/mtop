@@ -16,6 +16,7 @@ import data.parse as parse
 import history
 import std.process as process
 import std.string as string
+import std.time as time
 
 ## One query for the whole card.  `power.limit` is the board limit, not the
 ## instantaneous draw, so the 3D power bar has a real denominator.
@@ -31,6 +32,10 @@ const NVIDIA_QUERY: str = (
     + "clocks_throttle_reasons.sw_thermal_slowdown,"
     + "clocks_throttle_reasons.hw_thermal_slowdown"
 )
+
+## A separate stream because nvidia-smi accepts only one --query-* switch.
+## Five seconds is plenty for a hover line and keeps the process idle.
+const NVIDIA_CLIENTS_QUERY: str = "--query-compute-apps=pid,used_memory"
 
 public enum GpuVendor: int
     none = 0
@@ -72,6 +77,14 @@ public struct GpuState:
     streaming: bool
     stream: process.ChildProcess
     stream_buffer: string.String
+    client_count: int
+    client_memory: ulong
+    client_first_pid: int
+    client_last_pid: int
+    client_updated_sec: ptr_int
+    clients_streaming: bool
+    clients_stream: process.ChildProcess
+    clients_buffer: string.String
 
 
 extending GpuState:
@@ -111,6 +124,14 @@ extending GpuState:
             streaming = false,
             stream = zero[process.ChildProcess],
             stream_buffer = string.String.create(),
+            client_count = 0,
+            client_memory = 0,
+            client_first_pid = 0,
+            client_last_pid = 0,
+            client_updated_sec = 0,
+            clients_streaming = false,
+            clients_stream = zero[process.ChildProcess],
+            clients_buffer = string.String.create(),
         )
 
     public editable function release() -> void:
@@ -119,7 +140,13 @@ extending GpuState:
             let _ = child.kill(9)
             let _ = child.wait()
             this.streaming = false
+        if this.clients_streaming:
+            var child = this.clients_stream
+            let _ = child.kill(9)
+            let _ = child.wait()
+            this.clients_streaming = false
         this.stream_buffer.release()
+        this.clients_buffer.release()
         this.name.release()
         this.card.release()
 
@@ -140,12 +167,19 @@ extending GpuState:
             this.read_amd()
         else if this.streaming:
             this.consume_stream()
+            if this.clients_streaming:
+                this.consume_clients_stream()
         else if this.countdown <= 0:
             if not query_nvidia_once(ref_of(this)):
                 this.vendor = GpuVendor.none
                 return
             this.countdown = 10
         this.countdown -= 1
+        if (
+            this.client_count > 0
+            and time.now() - this.client_updated_sec > 15
+        ):
+            this.clear_clients()
         this.utilization_history.push(this.utilization)
 
     editable function detect() -> void:
@@ -154,9 +188,11 @@ extending GpuState:
         ## the discrete card is the one the user wants on the card.
         if start_nvidia_stream(ref_of(this)):
             this.vendor = GpuVendor.nvidia
+            let _ = start_nvidia_clients_stream(ref_of(this))
             return
         if query_nvidia_once(ref_of(this)) and this.valid:
             this.vendor = GpuVendor.nvidia
+            let _ = start_nvidia_clients_stream(ref_of(this))
             return
         if detect_amd(ref_of(this)):
             this.vendor = GpuVendor.amd
@@ -213,6 +249,58 @@ extending GpuState:
         next.append(tail)
         this.stream_buffer.release()
         this.stream_buffer = next
+
+    editable function clear_clients() -> void:
+        this.client_count = 0
+        this.client_memory = 0
+        this.client_first_pid = 0
+        this.client_last_pid = 0
+        this.client_updated_sec = 0
+
+    editable function consume_clients_stream() -> void:
+        match this.clients_stream.read_stdout(0):
+            Result.failure as failure:
+                var error = failure.error
+                error.release()
+                this.clients_streaming = false
+                this.clear_clients()
+            Result.success as payload:
+                var result = payload.value
+                if result.data.len() > 0:
+                    this.clients_buffer.append(result.data.as_str())
+                    this.consume_client_lines()
+                if result.closed:
+                    this.clients_streaming = false
+                    this.clear_clients()
+                result.data.release()
+
+    editable function consume_client_lines() -> void:
+        let text = this.clients_buffer.as_str()
+        if text.len > 8192:
+            this.clients_buffer.clear()
+            return
+        var last_newline: ptr_uint = 0
+        var found = false
+        var index: ptr_uint = 0
+        while index < text.len:
+            if text.byte_at(index) == 10:
+                last_newline = index
+                found = true
+            index += 1
+        if not found:
+            return
+        var lines = parse.Lines.create(text[0..last_newline])
+        while true:
+            match lines.next():
+                Option.none:
+                    break
+                Option.some as line:
+                    let _ = parse_compute_app_line(ref_of(this), line.value)
+        let tail = text[last_newline + 1..text.len]
+        var next = string.String.create()  # lint: ignore
+        next.append(tail)
+        this.clients_buffer.release()
+        this.clients_buffer = next
 
 
 function detect_amd(state: ref[GpuState]) -> bool:
@@ -359,6 +447,30 @@ function start_nvidia_stream(state: ref[GpuState]) -> bool:
             return true
 
 
+## A second, slower stream for the hover line.  It never feeds the animation.
+function start_nvidia_clients_stream(state: ref[GpuState]) -> bool:
+    if state.clients_streaming:
+        return true
+    let argv: array[str, 7] = (
+        "nvidia-smi",
+        NVIDIA_CLIENTS_QUERY,
+        "--format=csv,noheader,nounits",
+        "-i",
+        "0",
+        "-lms",
+        "5000",
+    )
+    match process.spawn(argv.as_span()):
+        Result.failure as failure:
+            var error = failure.error
+            error.release()
+            return false
+        Result.success as payload:
+            state.clients_stream = payload.value
+            state.clients_streaming = true
+            return true
+
+
 ## One `nvidia-smi` query, used only when the streaming child cannot start.
 function query_nvidia_once(state: ref[GpuState]) -> bool:
     let argv: array[str, 5] = (
@@ -404,6 +516,48 @@ function csv_int(text: str, fallback: int) -> int:
 
 function csv_active(text: str) -> bool:
     return text.equal("Active")
+
+
+## `pid, used_memory` in MiB.  nvidia-smi repeats the whole client list every
+## `-lms` period; a duplicate first PID or a >4 s gap starts a new batch.
+public function parse_compute_app_line(
+    state: ref[GpuState],
+    line: str,
+) -> bool:
+    var fields = zero[array[str, 2]]
+    var start: ptr_uint = 0
+    var count: int = 0
+    while count < 2 and start <= line.len:
+        var stop = start
+        while stop < line.len and line.byte_at(stop) != ',':
+            stop += 1
+        fields[count] = line[start..stop].trim_ascii_whitespace()
+        count += 1
+        start = stop + 1
+    if count < 2:
+        return false
+    let pid = parse.parse_int(fields[0])
+    if pid <= 0:
+        return false
+    let mib = parse.parse_ulong(fields[1])
+    let now = time.now()
+    if (
+        state.client_count > 0
+        and (
+            pid == state.client_first_pid
+            or pid < state.client_last_pid
+            or now - state.client_updated_sec > 4
+        )
+    ):
+        state.client_count = 0
+        state.client_memory = 0
+    if state.client_count == 0:
+        state.client_first_pid = pid
+    state.client_last_pid = pid
+    state.client_count += 1
+    state.client_memory += mib * 1024 * 1024
+    state.client_updated_sec = now
+    return true
 
 
 ## `P8` -> 8; anything else -> 0.

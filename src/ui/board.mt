@@ -3522,6 +3522,17 @@ function draw_tooltip(
                     detail2_buffer.assign(
                         "aggregate SM activity, schematic layout"
                     )
+                if snapshot.gpu.client_count > 0:
+                    var client_mem: str_buffer[24]
+                    format.format_bytes(
+                        ref_of(client_mem), snapshot.gpu.client_memory
+                    )
+                    detail3_buffer.assign_format(
+                        f"clients #{snapshot.gpu.client_count} · "
+                    )
+                    detail3_buffer.append_format(
+                        f"#{client_mem.as_str()} VRAM"
+                    )
             else:
                 detail_buffer.assign("PCIe x16 slot")
         3:

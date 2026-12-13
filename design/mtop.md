@@ -137,6 +137,7 @@ line. This matches btop's method and is independent of sample interval.
 | Battery | `/sys/class/power_supply/BAT*/` |
 | OS / kernel | `/etc/os-release`, `/proc/sys/kernel/osrelease` |
 | NVIDIA GPU | `nvidia-smi -lms 1000`, streamed; utilization, VRAM, clocks, power, fan, encoder/decoder, PCIe link, P-state, throttle reasons |
+| NVIDIA GPU clients | separate `nvidia-smi --query-compute-apps -lms 5000` stream |
 | AMD GPU | `/sys/class/drm/card*/device/` + hwmon |
 
 ## 5. Visual design
@@ -222,8 +223,9 @@ meaning.
   shimmer follows the graphics clock ratio. A red card outline appears when
   power or thermal throttling is active. An empty machine shows the bare slot.
   The hover reports SM, VRAM, current/max clocks, instant power, fan,
-  encoder/decoder, PCIe width/generation, and P-state; no per-tensor-core
-  activity is implied because `nvidia-smi` cannot report it.
+  encoder/decoder, PCIe width/generation, P-state, and a client count/total VRAM
+  line from a separate five-second query; no per-tensor-core activity is
+  implied because `nvidia-smi` cannot report it.
 - **Storage** — the M.2 slots, a two-bay internal SATA cage, and a row of
   external USB enclosures.  Every cage is a wireframe shell with a solid fill
   block inside, so a drive visibly contains something; the block height and
@@ -354,14 +356,16 @@ Unknown keys are preserved on save so a newer build does not erase settings.
 | Memory | app delta small; Raylib/Mesa baseline dominates RSS |
 | Binary | ≤ 12 MB debug, ≤ 4 MB release |
 
-Measured steady-state sampling is 4.5–6.6 ms typical at ~630 processes.  A busy
+Measured steady-state sampling is 4.5–7.3 ms typical at ~630 processes.  A busy
 host can occasionally make one wall-clock sample ~25 ms; the hidden smoke's
 40 ms ceiling is the gate, not the 12 ms target.
 
 The sampler caches per-PID strings, rereads only `stat` for known processes,
-and uses fixed ring buffers. If sampling ever exceeds the budget, the next step
-is a worker thread (`std.thread` + double-buffered snapshot), not a faster
-parser that hides the stall.
+and uses fixed ring buffers.  The slow hwmon banks (EC, SMBus, NVMe) run on a
+worker thread that publishes a mutex-protected scalar snapshot every second;
+the sample path only copies it.  The first sample still pays discovery and one
+synchronous slow read.  If another source blocks, move it to that worker rather
+than hiding the stall in a faster parser.
 
 ## 9. Testing
 
@@ -374,8 +378,8 @@ parser that hides the stall.
   discovery with a 0–200 °C range check.
 - `tests/irq_test.mt` — device interrupt classification and per-core deltas.
 - `tests/wireless_test.mt` — Wi-Fi link-quality parsing.
-- `tests/gpu_test.mt` — NVIDIA CSV telemetry, PCIe/P-state fields, and `[N/A]`
-  sentinels.
+- `tests/gpu_test.mt` — NVIDIA CSV telemetry, PCIe/P-state fields, `[N/A]`
+  sentinels, and compute-client batch accounting.
 - `tests/format_test.mt` — bytes, rates, durations, temperatures, percentages.
 - `tests/theme_test.mt` — btop theme parsing, hex colors, fallback.
 - `tests/config_test.mt` — defaults, unknown-key preservation, round trip.
