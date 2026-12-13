@@ -90,7 +90,7 @@ with a known gap; **Deferred** = not in v0.1.
 
 ## 4. Performance
 
-Release build, i9-9900K, 32 GiB, RTX 2080 Ti, ~630 processes:
+Release build, 16-thread desktop, 32 GiB, discrete NVIDIA GPU, ~630 processes:
 
 | Metric | Measured |
 |---|---|

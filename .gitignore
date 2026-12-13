@@ -1,5 +1,12 @@
 /.mt-cache/
 /build/
 /dist/
+/.toolchain/
 *.png
 !docs/*.png
+
+# Local handoff notes; not part of the public tree
+/HANDOFF.md
+
+# Agent workspace metadata
+/.commandcode/

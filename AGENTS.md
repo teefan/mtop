@@ -7,7 +7,7 @@ Contact. When the app exposes a real gap in `mt-lang` or `std/`:
 
 1. Reproduce it with a minimal case and decide whether it is verifiable and
    sensible to fix upstream.
-2. Fix it in `/home/teefan/Projects/Ruby/mt-lang` with a regression test.
+2. Fix it in the sibling `mt-lang` checkout with a regression test.
 3. Bump the compiler version, run the release gates, commit, tag, and publish.
 4. Move `toolchain.env` here to the new version and commit hash, then re-run
    `./scripts/check-toolchain.sh`.
@@ -47,6 +47,15 @@ Every UI change is checked at 1600×1000 before it counts as done:
   and look at it. Keep the smoke line's `theme=` field.
 - **Graph density.** A graph should fill its card after the configured history
   window. Do not render one pixel per sample and leave 90% empty.
+
+## Public repository hygiene
+
+- Track only source, tests, scripts, docs, screenshots, packaging, and the
+  pinned `toolchain.env`.
+- Do not commit local handoff notes, `.commandcode/`, absolute home paths,
+  private machine details, credentials, or generated build output.
+- Keep `README.md`, the module/test tables, the screenshots, and the design
+  documents in step with the code.
 
 ## Gate
 

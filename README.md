@@ -1,10 +1,15 @@
 # MTop
 
+[![CI](https://github.com/teefan/mtop/actions/workflows/ci.yml/badge.svg)](https://github.com/teefan/mtop/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **A native Linux system monitor, on par with btop and built for a real window.**
 
 MTop shows CPU, memory, disks, network, processes, battery, and NVIDIA/AMD GPU
 telemetry in one dense, keyboard-and-mouse Raylib window. It is written in
-**Milk Tea 0.31.1** and compiled to C; there is no hand-written C in the app.
+**[Milk Tea](https://github.com/teefan/mt-lang) 0.31.1** and compiled to C; there
+is no hand-written C in the app. Source and releases:
+<https://github.com/teefan/mtop>.
 
 ![MTop](docs/mtop.png)
 
@@ -163,12 +168,14 @@ Supported platform: **Linux only**. There is no Windows or macOS target.
 ```bash
 ./scripts/install.sh                 # build and install to ~/.local
 ./scripts/install.sh --uninstall     # remove those files
+./scripts/package-release.sh         # write dist/mtop-0.1.0-linux-x86_64.tar.gz
 ```
 
 The installer copies the release binary to `~/.local/bin/mtop` and adds the
 desktop entry and scalable icon. It never calls `sudo`; set `PREFIX` for a
 different install root, or use `--skip-build` with an existing
-`build/mtop-release` / `MTOP_BIN`.
+`build/mtop-release` / `MTOP_BIN`. The release package includes the binary,
+README, changelog, license, desktop entry, and icon, plus a SHA-256 checksum.
 
 ## CLI
 
@@ -280,11 +287,16 @@ still passes.
 | `design/mainboard-activity.md` | Board activity sources, animation mapping, roadmap |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
 | `scripts/install.sh` | User-level binary, desktop entry, and icon install |
+| `scripts/package-release.sh` | Release tarball and SHA-256 checksum |
 | `packaging/` | Desktop entry and scalable application icon |
 | `scripts/ui-tour.sh` | Hidden screenshots and two 1,800-frame soaks |
 | `scripts/board-angles.sh` | Six-angle 3D screenshots for QA and docs |
 | `test.sh` / `play.sh` | Fast gate / build and launch |
 | `toolchain.env` | Pinned Milk Tea 0.31.1 |
+| `LICENSE` | MIT license |
+| `CONTRIBUTING.md` / `SECURITY.md` | Contribution rules and vulnerability reporting |
+| `CHANGELOG.md` | User-visible release history |
+| `.github/workflows/ci.yml` | Arch-container checks and X11 UI tour |
 
 ## Themes
 
@@ -317,9 +329,9 @@ minimum).
 ```bash
 mtc test tests
 ./scripts/check-toolchain.sh
-./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
-./scripts/board-angles.sh /tmp/opencode/mtop-angles
-MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
+./scripts/ui-tour.sh /tmp/mtop-ui-tour
+./scripts/board-angles.sh /tmp/mtop-angles
+MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/mtop-ui-tour
 ```
 
 Thirteen test files cover synthetic `/proc` fixtures, DIMM inventory and drive
@@ -338,7 +350,8 @@ back, top, and low angles. `MTOP_DOCS=1` refreshes the images under `docs/`.
 
 ## Measured
 
-On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
+On a 16-thread development desktop with 32 GiB RAM and a discrete NVIDIA GPU
+(release build):
 
 | Metric | Value |
 |---|---|
@@ -377,3 +390,14 @@ MTop is a first-party Milk Tea dogfooding project. Language and library gaps
 found while building it are reported and fixed upstream where sensible; the
 compiler emits all C. The open findings are in
 [`design/feasibility.md`](design/feasibility.md).
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before changing the data/UI boundary,
+the process sampler, the GPU streams, or the 3D board. Security reports follow
+[`SECURITY.md`](SECURITY.md). Release history is in
+[`CHANGELOG.md`](CHANGELOG.md).
+
+## License
+
+MTop is released under the [MIT License](LICENSE).

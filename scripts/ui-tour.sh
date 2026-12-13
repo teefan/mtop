@@ -44,7 +44,7 @@ shot mainboard env MT_MTOP_UI_MAINBOARD=1
 shot help env MT_MTOP_UI_OVERLAY=help
 shot options env MT_MTOP_UI_OVERLAY=options
 shot signal env MT_MTOP_UI_OVERLAY=signal
-shot filter env MT_MTOP_UI_FILTER=opencode
+shot filter env MT_MTOP_UI_FILTER=bash
 shot tree env MT_MTOP_UI_TREE=1
 
 echo "mtop ui soak:"
