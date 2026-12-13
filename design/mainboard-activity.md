@@ -185,6 +185,9 @@ schematic, the count and generation color are real.
 - Capacity fill remains the existing `used / total` gauge.
 - Empty bays stay dark; a connected drive with no counters keeps a dim LED.
 - M.2 sticks use their own drive activity, not the aggregate disk rate.
+- Hovering a specific M.2/SATA/USB drive shows its model, name/kind, used/total,
+  partition and mount counts, NVMe temperature, and live I/O.  Hovering the cage
+  but not a drive keeps the aggregate kind summary.
 
 ### Network
 
@@ -310,10 +313,9 @@ it.  GPU-client accounting is not a pulse source and remains deferred.
 
 ## 9. Follow-ups
 
-1. Add per-drive hover detail for model, partition count, temperature.
-2. Revisit the 48-slot pulse budget if swap/disk/network activity saturates it;
+1. Revisit the 48-slot pulse budget if swap/disk/network activity saturates it;
    per-kind quotas may need a token bucket rather than a fixed spawn cap.
-3. Hardware QA for AMD GPUs, laptops, and X11; Wi-Fi and audio only appear when
+2. Hardware QA for AMD GPUs, laptops, and X11; Wi-Fi and audio only appear when
    the hardware is present.
-4. Tune the worker cadence if the slow EC/NVMe reads contend with foreground
+3. Tune the worker cadence if the slow EC/NVMe reads contend with foreground
    work; one second is the current trade-off.

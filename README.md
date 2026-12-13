@@ -158,6 +158,18 @@ emits C and links the vendored Raylib, Raygui, and libuv.
 
 Supported platform: **Linux only**. There is no Windows or macOS target.
 
+### Install
+
+```bash
+./scripts/install.sh                 # build and install to ~/.local
+./scripts/install.sh --uninstall     # remove those files
+```
+
+The installer copies the release binary to `~/.local/bin/mtop` and adds the
+desktop entry and scalable icon. It never calls `sudo`; set `PREFIX` for a
+different install root, or use `--skip-build` with an existing
+`build/mtop-release` / `MTOP_BIN`.
+
 ## CLI
 
 ```text
@@ -267,6 +279,8 @@ still passes.
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `design/mainboard-activity.md` | Board activity sources, animation mapping, roadmap |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
+| `scripts/install.sh` | User-level binary, desktop entry, and icon install |
+| `packaging/` | Desktop entry and scalable application icon |
 | `scripts/ui-tour.sh` | Hidden screenshots and two 1,800-frame soaks |
 | `scripts/board-angles.sh` | Six-angle 3D screenshots for QA and docs |
 | `test.sh` / `play.sh` | Fast gate / build and launch |
@@ -344,11 +358,13 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [x] Battery + NVIDIA streaming + AMD sysfs
 - [x] GPU die: aggregate SM lanes, VRAM activity, NVENC/NVDEC, power, real fan
 - [x] Real DIMM slots and internal/external drive cages with fill
+- [x] Per-drive hover: model, partitions/mounts, NVMe temperature, live I/O
 - [x] Real fan RPM, per-core/DIMM/NVMe/VRM/chipset thermal tint, throttle flash
 - [x] GPU PCIe/P-state/throttle, per-client hover, NVMe link state,
   swap/writeback pulses
 - [x] Audio/per-core interrupt sparks and a real Wi-Fi card with signal bars
 - [x] btop theme import, options panel, config
+- [x] User-level install script, desktop entry, icon
 - [x] Hidden-window tour, screenshots, soak
 - [ ] Manual daily-driver pass on a real desktop
 - [ ] AMD GPU verification on real hardware

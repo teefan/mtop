@@ -236,7 +236,9 @@ meaning.
   reports an ATA bus.  Per-drive IOPS drive the LEDs, queue depth adds marks,
   and await colors the LED. Disk read/write rates spawn packets along the
   M.2 → PCH → CPU trace. M.2 link bars and hover show the real PCIe width and
-  generation. Swap and writeback use a DIMM → PCH → M.2 path.
+  generation, and hovering an individual drive adds its model, partition and
+  mount counts, NVMe temperature, and live I/O. Swap and writeback use a
+  DIMM → PCH → M.2 path.
 - **Network** — an RJ45 cage, link LEDs, and the NIC. Download packets run from
   the port toward the CPU; upload packets run the other way. Packet rates drive
   the LEDs, errors add a red blip, and the label shows the negotiated speed.

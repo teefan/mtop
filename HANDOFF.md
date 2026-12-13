@@ -193,6 +193,16 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - `play.sh --rebuild` now maps to `mtc build --no-cache` instead of being a
   no-op.
 
+### Optional polish
+
+- Storage hovers now resolve individual M.2, SATA, and USB drives inside the
+  cage: model, name/kind, used/total, partition and mount counts, NVMe
+  temperature, and live I/O.  The aggregate cage hover remains when the pointer
+  is on the cage but not on a drive.
+- `scripts/install.sh` installs the release binary, desktop entry, and scalable
+  icon under `PREFIX` (default `~/.local`) without sudo; `--uninstall` removes
+  them.  `packaging/mtop.desktop` and `packaging/mtop.svg` are the assets.
+
 ### Tests and docs
 
 - 13 test files / **63 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`,
@@ -292,5 +302,4 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 2. AMD GPU, laptop battery, and X11 QA.
 3. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
 4. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
-5. Install script, desktop entry, icon.
-6. Tune the sensor worker cadence if EC/NVMe reads contend with foreground work.
+5. Tune the sensor worker cadence if EC/NVMe reads contend with foreground work.

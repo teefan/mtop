@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=MTop
+GenericName=System Monitor
+Comment=System monitor with a 3D virtual mainboard
+Exec=mtop
+TryExec=mtop
+Icon=mtop
+Terminal=false
+Categories=System;Monitor;
+Keywords=system;monitor;cpu;memory;gpu;disk;network;
+StartupNotify=false

@@ -75,6 +75,7 @@ struct Pulse:
 
 struct Hover:
     index: int
+    drive_index: int
     box: rl.BoundingBox
 
 public struct State:
@@ -534,7 +535,9 @@ public function draw(
     draw_labels(palette, camera, bounds, snapshot)
     draw_hud(palette, bounds, snapshot, state, clock)
     if hover.index >= 0:
-        draw_tooltip(palette, bounds, hover.index, snapshot)
+        draw_tooltip(
+            palette, bounds, hover.index, hover.drive_index, snapshot
+        )
 
 
 function make_camera(state: ref[State], screen_height: int) -> rl.Camera3D:
@@ -3284,13 +3287,131 @@ function hottest_nvme(snapshot: ref[sample.Snapshot]) -> float:
     return result
 
 
+function tooltip_panel(
+    palette: theme.Theme,
+    bounds: rl.Rectangle,
+    panel_width: float,
+    panel_height: float,
+) -> rl.Rectangle:
+    let mouse = rl.get_mouse_position()
+    var panel = layout.rect(
+        mouse.x + 18.0, mouse.y + 18.0, panel_width, panel_height
+    )
+    if panel.x + panel.width > bounds.x + bounds.width - 12.0:
+        panel.x = mouse.x - panel_width - 18.0
+    if panel.y + panel.height > bounds.y + bounds.height - 12.0:
+        panel.y = mouse.y - panel_height - 18.0
+    rl.draw_rectangle_rounded(panel, 0.08, 10, theme.dimmed(palette.panel, 238))
+    rl.draw_rectangle_rounded_lines_ex(
+        panel, 0.08, 10, 1.0, palette.accent
+    )
+    return panel
+
+
+function drive_kind_label(kind: disk.DriveKind) -> str:
+    return match kind:
+        disk.DriveKind.nvme: "M.2 NVMe"
+        disk.DriveKind.sata: "SATA"
+        disk.DriveKind.usb: "USB"
+        _: "drive"
+
+
+function draw_drive_tooltip(
+    palette: theme.Theme,
+    bounds: rl.Rectangle,
+    drive_index: int,
+    snapshot: ref[sample.Snapshot],
+) -> void:
+    match snapshot.disks.drives.at(ptr_uint<-drive_index):
+        Option.none:
+            return
+        Option.some as payload:
+            let drive = payload.value
+            let panel = tooltip_panel(palette, bounds, 340.0, 90.0)
+            var title = drive.name.as_str()
+            if drive.model.len() > 0:
+                title = drive.model.as_str()
+            draw.text_fitted(
+                font.TextSize.sm,
+                title,
+                panel.x + 12.0,
+                panel.y + 9.0,
+                panel.width - 24.0,
+                palette.accent,
+            )
+
+            var used: str_buffer[24]
+            var total: str_buffer[24]
+            format.format_bytes(ref_of(used), drive.used)
+            format.format_bytes(ref_of(total), drive.total)
+            var detail: str_buffer[160]
+            detail.assign_format(
+                f"#{drive.name.as_str()} · #{drive_kind_label(drive.kind)} · "
+            )
+            detail.append_format(
+                f"#{used.as_str()}/#{total.as_str()} · #{drive.used_percent:.0}%"
+            )
+
+            var detail2: str_buffer[160]
+            detail2.assign_format(f"#{drive.partitions.len()} part")
+            if drive.partitions.len() != 1:
+                detail2.append_format("s")
+            detail2.append_format(f" · #{drive.mount_count} mount")
+            if drive.mount_count != 1:
+                detail2.append_format("s")
+            if drive.kind == disk.DriveKind.nvme:
+                let temp = snapshot.sensors.nvme_temp(drive.name.as_str())
+                if temp > -100.0:
+                    detail2.append_format(f" · #{temp:.0}°C")
+
+            var detail3: str_buffer[160]
+            let motion = snapshot.disks.activity_for(drive.name.as_str())
+            if motion.valid:
+                detail3.assign_format(
+                    f"R/W #{motion.read_iops:.0}/#{motion.write_iops:.0} IOPS · "
+                )
+                detail3.append_format(
+                    f"q#{motion.in_flight} · #{motion.await_ms:.1} ms"
+                )
+            else:
+                detail3.assign("no I/O counters yet")
+
+            draw.text_fitted(
+                font.TextSize.xs,
+                detail.as_str(),
+                panel.x + 12.0,
+                panel.y + 31.0,
+                panel.width - 24.0,
+                palette.muted,
+            )
+            draw.text_fitted(
+                font.TextSize.xs,
+                detail2.as_str(),
+                panel.x + 12.0,
+                panel.y + 45.0,
+                panel.width - 24.0,
+                palette.dim,
+            )
+            draw.text_fitted(
+                font.TextSize.xs,
+                detail3.as_str(),
+                panel.x + 12.0,
+                panel.y + 59.0,
+                panel.width - 24.0,
+                palette.dim,
+            )
+
+
 function draw_tooltip(
     palette: theme.Theme,
     bounds: rl.Rectangle,
     index: int,
+    drive_index: int,
     snapshot: ref[sample.Snapshot],
 ) -> void:
-    let mouse = rl.get_mouse_position()
+    if drive_index >= 0:
+        draw_drive_tooltip(palette, bounds, drive_index, snapshot)
+        return
     var panel_height: float = 58.0
     var panel_width: float = 300.0
     if index == 2 and snapshot.gpu.valid:
@@ -3311,17 +3432,7 @@ function draw_tooltip(
         panel_height = 74.0
     else if index == 4 or index == 5 or index == 6 or index >= 7:
         panel_height = 74.0
-    var panel = layout.rect(
-        mouse.x + 18.0, mouse.y + 18.0, panel_width, panel_height
-    )
-    if panel.x + panel.width > bounds.x + bounds.width - 12.0:
-        panel.x = mouse.x - panel.width - 18.0
-    if panel.y + panel.height > bounds.y + bounds.height - 12.0:
-        panel.y = mouse.y - panel.height - 18.0
-    rl.draw_rectangle_rounded(panel, 0.08, 10, theme.dimmed(palette.panel, 238))
-    rl.draw_rectangle_rounded_lines_ex(
-        panel, 0.08, 10, 1.0, palette.accent
-    )
+    let panel = tooltip_panel(palette, bounds, panel_width, panel_height)
     var title = "? "
     ## Keep the formatted text in function-scope buffers: a `str` view into an
     ## arm-local `str_buffer` would be stale by the time the tooltip is drawn.
@@ -3722,7 +3833,7 @@ function hover_at(
 ) -> Hover:
     let mouse = rl.get_mouse_position()
     if not in_rect(bounds, mouse):
-        return Hover(index = -1, box = rl.BoundingBox(
+        return Hover(index = -1, drive_index = -1, box = rl.BoundingBox(
             min = rl.Vector3(x = 0.0, y = 0.0, z = 0.0),
             max = rl.Vector3(x = 0.0, y = 0.0, z = 0.0),
         ))
@@ -3745,7 +3856,81 @@ function hover_at(
             best_distance = hit.distance
             best_box = candidate
         index += 1
-    return Hover(index = best, box = best_box)
+
+    ## A storage drive inside the hovered cage gets a more specific tooltip.
+    ## Only the cage that already won the component hit test can win here, so a
+    ## drive cannot appear through the GPU or another board part.
+    var best_drive = -1
+    var best_drive_distance: float = 0.0
+    let usb_count = drive_count(ref_of(snapshot.disks), disk.DriveKind.usb)
+    var usb_shown = usb_count
+    if usb_shown > 3:
+        usb_shown = 3
+    let kinds: array[disk.DriveKind, 3] = (
+        disk.DriveKind.nvme,
+        disk.DriveKind.sata,
+        disk.DriveKind.usb,
+    )
+    var kind_index = 0
+    while kind_index < 3:
+        let kind = kinds[kind_index]
+        let component = component_for_kind(kind)
+        var slots = 2
+        if kind == disk.DriveKind.usb:
+            slots = usb_shown
+        var slot = 0
+        while slot < slots:
+            if find_drive_kind(ref_of(snapshot.disks), kind, slot) >= 0:
+                let candidate = drive_box_for(kind, slot, usb_shown)
+                let hit = rl.get_ray_collision_box(ray, candidate)
+                if hit.hit and (best < 0 or best == component):
+                    if best_drive < 0 or hit.distance < best_drive_distance:
+                        best = component
+                        best_drive = find_drive_kind(
+                            ref_of(snapshot.disks), kind, slot
+                        )
+                        best_drive_distance = hit.distance
+                        best_box = candidate
+            slot += 1
+        kind_index += 1
+    return Hover(index = best, drive_index = best_drive, box = best_box)
+
+
+function component_for_kind(kind: disk.DriveKind) -> int:
+    return match kind:
+        disk.DriveKind.nvme: 4
+        disk.DriveKind.sata: 6
+        disk.DriveKind.usb: 7
+        _: -1
+
+
+function drive_box_for(
+    kind: disk.DriveKind,
+    slot: int,
+    usb_shown: int,
+) -> rl.BoundingBox:
+    if kind == disk.DriveKind.nvme:
+        let z = M2_Z + float<-slot * 1.25
+        return rl.BoundingBox(
+            min = rl.Vector3(x = -2.2, y = BOARD_TOP + 0.12, z = z - 0.26),
+            max = rl.Vector3(x = 2.2, y = BOARD_TOP + 0.36, z = z + 0.26),
+        )
+    if kind == disk.DriveKind.sata:
+        let z = 4.80 + float<-slot * 1.30
+        return rl.BoundingBox(
+            min = rl.Vector3(x = 9.34, y = BOARD_TOP + 0.03, z = z - 0.55),
+            max = rl.Vector3(x = 9.96, y = BOARD_TOP + 0.89, z = z + 0.55),
+        )
+    let start_x = -float<-(usb_shown - 1) * 1.50 / 2.0
+    let x = start_x + float<-slot * 1.50
+    return rl.BoundingBox(
+        min = rl.Vector3(
+            x = x - 0.525, y = BOARD_TOP + 0.02, z = 7.00 - 0.36
+        ),
+        max = rl.Vector3(
+            x = x + 0.525, y = BOARD_TOP + 0.36, z = 7.00 + 0.36
+        ),
+    )
 
 
 function component_box(index: int) -> rl.BoundingBox:
@@ -3768,7 +3953,7 @@ function component_box(index: int) -> rl.BoundingBox:
         )
         4: rl.BoundingBox(
             min = rl.Vector3(x = -2.6, y = 0.45, z = -7.6),
-            max = rl.Vector3(x = 2.6, y = 1.2, z = -5.2),
+            max = rl.Vector3(x = 2.6, y = 1.2, z = -4.6),
         )
         5: rl.BoundingBox(
             min = rl.Vector3(x = 7.4, y = 0.45, z = -8.0),
