@@ -292,10 +292,11 @@ it.  GPU-client accounting is not a pulse source and remains deferred.
 
 ## 8. Tier 1–3 evidence
 
-- `./test.sh --full --release`: 13 files / 63 tests, `sample_ms=5.76`,
+- `./test.sh --full --release`: 13 files / 63 tests, `sample_ms=5.91`,
   `slow=0`; the first sample is 29 ms in the warm case, up to ~80 ms when the
   EC path is cold.
-- Final X11 UI-tour soaks: dashboard 7.61 ms, mainboard 6.22 ms, `slow=0`.
+- Final UI-tour soaks: dashboard 9.43 ms (Wayland) / 12.27 ms (X11),
+  mainboard 7.48 ms / 6.84 ms; all `slow=0`.
 - GPU hover capture: `clients 4 · 8.17 GiB VRAM` fits the panel.
 - Per-drive captures: M.2 model/temp/IOPS, SATA model/parts/mounts/IOPS, USB
   model/parts all fit their panels.

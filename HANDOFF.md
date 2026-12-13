@@ -23,7 +23,7 @@ MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ./scripts/board-angles.sh /tmp/opencode/mtop-angles
 ```
 
-The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
+The pin is Milk Tea 0.31.1 at `~/.local/opt/mtc/0.31.1/bin/mtc`.
 
 ## What changed in this pass
 
@@ -180,6 +180,18 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - `net_path` and `disk_path` follow the same routes; `tests/board_test.mt`
   checks every packet path is orthogonal.
 
+### Toolchain 0.31.1
+
+- Pin moved to 0.31.1 (`c7f1e528`). 0.31.0 introduced `const_span[T]` read-only
+  views; 0.31.1 added bounded parallel split builds and compact object-cache
+  keys. MTop compiled unchanged on both.
+- `./scripts/check-toolchain.sh` → OK.
+- `./test.sh --full` → 13 files / 63 tests, debug `sample_ms=16.92`,
+  `slow=0`.
+- `./test.sh --full --release` → `sample_ms=5.91`, `slow=0`.
+- `./scripts/ui-tour.sh` → all seven screens; Wayland soaks 9.43/7.48 ms,
+  X11 soaks 12.27/6.84 ms, all `slow=0`.
+
 ### Toolchain 0.30.3 and cleanup
 
 - Pin moved to 0.30.3 (`efe64404`). 0.30.0's const-storage rule already
@@ -245,10 +257,10 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - Debug steady state: ~10 ms.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
-- Final X11 UI tour under Xvfb: all seven screens plus dashboard **7.61 ms**
-  and mainboard **6.22 ms** soaks.
+- Latest UI tours: dashboard **9.43 ms** (Wayland) / **12.27 ms** (X11),
+  mainboard **7.48 ms** / **6.84 ms**; all `slow=0`.
 - Release gate: `./test.sh --full --release` (smoke runs `--no-config`) →
-  13 files / 63 tests, `sample_ms=5.76`, `slow=0`.
+  13 files / 63 tests, `sample_ms=5.91`, `slow=0`.
 - Window geometry QA: 1280×800 restored from config, resized to 1440×900,
   saved on `Q`; a 60-frame headless smoke left the config unchanged.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
