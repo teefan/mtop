@@ -3,8 +3,11 @@
 
 import data.cpu as cpu
 import data.disk as disk
+import data.mem as mem
+import data.net as net
 import data.parse as parse
 import data.proc as procs
+import sys
 
 
 @[test]
@@ -153,3 +156,131 @@ function test_contains_text() -> void:
     expect(procs.contains_text("/usr/bin/konsole", "KONSOLE"))
     expect(not procs.contains_text("bash", "zsh"))
     expect(procs.contains_text("anything", ""))
+
+
+@[test]
+function test_diskstat_fields() -> void:
+    let line = (
+        "259 0 nvme0n1 100 2 800 10 50 3 400 20 4 30 40"
+        + " 0 0 0 0 0 0"
+    )
+    var state = disk.DiskState.create()
+    defer: state.release()
+    let expected_read: ulong = 800 * 512
+    let expected_write: ulong = 400 * 512
+    match state.parse_diskstat_line(line):
+        Option.some as parsed:
+            var device = parsed.value
+            defer: device.name.release()
+            expect_eq(device.name.as_str(), "nvme0n1")
+            expect_eq(device.read_ops, 100)
+            expect_eq(device.write_ops, 50)
+            expect_eq(device.read_bytes, expected_read)
+            expect_eq(device.write_bytes, expected_write)
+            expect_eq(device.in_flight, 4)
+            expect_eq(device.io_ticks_ms, 30)
+            expect_eq(device.weighted_ms, 40)
+        Option.none:
+            expect(false)
+
+
+@[test]
+function test_disk_activity_deltas() -> void:
+    var state = disk.DiskState.create()
+    defer: state.release()
+    state.consume_diskstats_text(
+        "259 0 nvme1n1 100 0 800 5 50 0 400 10 4 80 90\n",
+        1.0,
+    )
+    let first = state.activity_for("nvme1n1")
+    expect(not first.valid)
+    expect_eq(first.read_iops, 0.0)
+    expect_eq(first.in_flight, 4)
+
+    state.consume_diskstats_text(
+        "259 0 nvme1n1 160 0 1600 25 70 0 600 30 2 180 250\n",
+        2.0,
+    )
+    let second = state.activity_for("nvme1n1")
+    expect(second.valid)
+    expect(second.read_iops > 29.9 and second.read_iops < 30.1)
+    expect(second.write_iops > 9.9 and second.write_iops < 10.1)
+    expect(second.read_rate > 204799.0 and second.read_rate < 204801.0)
+    expect(second.write_rate > 51199.0 and second.write_rate < 51201.0)
+    expect(second.busy_percent > 4.9 and second.busy_percent < 5.1)
+    expect(second.await_ms > 1.9 and second.await_ms < 2.1)
+    expect_eq(second.in_flight, 2)
+
+
+@[test]
+function test_mem_activity() -> void:
+    var state = mem.MemState.create()
+    defer: state.release()
+    state.consume(
+        "MemTotal: 1024 kB\nMemFree: 256 kB\nMemAvailable: 512 kB\n"
+        + "Cached: 128 kB\nSwapTotal: 2048 kB\nSwapFree: 1024 kB\n"
+        + "Dirty: 1024 kB\nWriteback: 2048 kB\n",
+    )
+    let expected_dirty: ulong = 1024 * 1024
+    let expected_writeback: ulong = 2048 * 1024
+    expect_eq(state.dirty, expected_dirty)
+    expect_eq(state.writeback, expected_writeback)
+    state.consume_activity(
+        "pswpin 100\npswpout 200\npgpgin 1000\npgpgout 2000\n"
+        + "pgscan_direct 50\npgscan_kswapd 60\n",
+        1.0,
+    )
+    expect(state.activity_ready)
+    expect_eq(state.swap_in_rate, 0.0)
+    state.consume_activity(
+        "pswpin 200\npswpout 400\npgpgin 3000\npgpgout 6000\n"
+        + "pgscan_direct 100\npgscan_kswapd 120\n",
+        2.0,
+    )
+    let page_bytes = double<-sys.page_size()
+    let expected_in = 100.0 * page_bytes / 2.0
+    let expected_out = 200.0 * page_bytes / 2.0
+    expect(
+        state.swap_in_rate > expected_in - 1.0
+        and state.swap_in_rate < expected_in + 1.0,
+    )
+    expect(
+        state.swap_out_rate > expected_out - 1.0
+        and state.swap_out_rate < expected_out + 1.0,
+    )
+    expect(state.page_in_rate > 999.9 and state.page_in_rate < 1000.1)
+    expect(state.page_out_rate > 1999.9 and state.page_out_rate < 2000.1)
+    expect(state.reclaim_rate > 54.9 and state.reclaim_rate < 55.1)
+
+
+@[test]
+function test_net_packets_and_errors() -> void:
+    var state = net.NetState.create()
+    defer: state.release()
+    state.consume(
+        "\n\neth0: 1000 10 1 2 0 0 0 0 2000 20 3 4 0 0 0 0\n",
+        1.0,
+    )
+    var iface = state.interfaces.at(0).unwrap()
+    expect_eq(iface.rx_packets, 10)
+    expect_eq(iface.tx_packets, 20)
+    expect_eq(iface.rx_errors, 1)
+    expect_eq(iface.tx_errors, 3)
+    expect_eq(iface.rx_dropped, 2)
+    expect_eq(iface.tx_dropped, 4)
+    expect_eq(iface.rx_pps, 0.0)
+    expect_eq(iface.rx_error_delta, 0)
+
+    state.consume(
+        "\n\neth0: 3000 40 2 5 0 0 0 0 5000 60 3 9 0 0 0 0\n",
+        2.0,
+    )
+    iface = state.interfaces.at(0).unwrap()
+    expect(iface.rx_rate > 999.9 and iface.rx_rate < 1000.1)
+    expect(iface.tx_rate > 1499.9 and iface.tx_rate < 1500.1)
+    expect(iface.rx_pps > 14.9 and iface.rx_pps < 15.1)
+    expect(iface.tx_pps > 19.9 and iface.tx_pps < 20.1)
+    expect_eq(iface.rx_error_delta, 1)
+    expect_eq(iface.tx_error_delta, 0)
+    expect_eq(iface.rx_drop_delta, 3)
+    expect_eq(iface.tx_drop_delta, 5)

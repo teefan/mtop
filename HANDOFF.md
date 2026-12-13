@@ -1,13 +1,14 @@
 # MTop handoff
 
-**Last touched:** 2026-12-12
-**State:** v0.1 working monitor, **46 tests green**, hidden-window tour and
+**Last touched:** 2026-12-13
+**State:** v0.1 working monitor, **62 tests green**, hidden-window tour and
 six-angle mainboard QA green.
 
 ## Read this first
 
 - `README.md` — what it is, screenshots, controls, build.
 - `design/mtop.md` — parity matrix, architecture, data sources, layout.
+- `design/mainboard-activity.md` — activity sources, animation mapping, roadmap.
 - `design/feasibility.md` — what was proven, Milk Tea findings, gaps, effort.
 - `AGENTS.md` — project rules and UI QA.
 
@@ -25,6 +26,87 @@ MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ## What changed in this pass
+
+### Board activity tier 1
+
+- `src/data/disk.mt` now parses the full `/proc/diskstats` counter set:
+  completed reads/writes, sectors, in-flight I/O, `io_ticks`, and weighted
+  time.  Per-device deltas feed read/write rates, IOPS, busy percentage, and
+  average await; a reset counter is zero traffic, not a spike.
+- `DeviceActivity` exposes those numbers without leaking device internals.
+  `DiskState` also carries aggregate IOPS for the global disk packet stream.
+- `src/data/net.mt` now keeps packet, error, and drop counters, computes
+  packets/s and per-sample error/drop deltas, and reads the negotiated link
+  speed from `/sys/class/net/<if>/speed`.  Virtual and Wi-Fi interfaces keep
+  `-1` (unknown) and the UI hides the rate.
+- `src/ui/board.mt`: M.2, SATA, and USB cages have per-drive activity LEDs
+  (blink from IOPS/busy, color from await), up to four in-flight queue marks,
+  and visible idle status.  RJ45 LEDs blink from packet rate, show a red blip
+  on errors/drops, and the world label reads `LAN 1G` / `WLAN` when known.
+  Packet orbs spawn from `max(byte level, packet level)` and grow with average
+  packet or I/O size; the pulse pool is 32 with a two-pulse per-kind cap.
+- Hover adds link speed, packets/s, and drop counts for LAN, and read/write
+  IOPS, queue depth, and worst await for M.2, SATA, and USB groups.
+- Tests: `tests/parse_test.mt` covers the diskstat fields, two-sample activity
+  deltas, and network packet/error deltas; `tests/board_test.mt` covers packet
+  and activity levels, queue/latency scaling, and pulse sizing.
+
+### Board activity tier 2: real thermal and fan data
+
+- `src/data/sensors.mt` is a cached hwmon inventory.  Discovery reads names
+  and labels once; each refresh reads cached paths through fixed stack buffers.
+- `coretemp` package and per-core temperatures are mapped to logical CPUs
+  through `topology/core_id`.  `asusec` supplies Chipset, VRM, and a labelled
+  CPU fan; `jc42` supplies the four DIMM sensors; `nvme` supplies the composite
+  drive temperature; the CPU package throttle count comes from
+  `thermal_throttle/package_throttle_count`.
+- Slow banks are cached and staggered on a 60-second phase (chipset/VRM/fan at
+  0, DIMM at 40, NVMe at 50) because a single EC, SMBus, or NVMe read can block
+  for 50–80 ms.  Core temperatures and throttle deltas remain per-sample.
+- The unlabelled nct6798 fan and PWM banks are skipped: tracing showed reads
+  up to 133 ms, and the max of seven unlabelled headers is not a CPU fan.
+  The labelled ASUS CPU fan drives the tower fan animation; boards without a
+  labelled CPU fan fall back to the temperature curve.
+- `src/ui/board.mt` now blends per-core temperature into the die heat, tints
+  the package lid, DIMM PCBs, NVMe sticks, VRM heatsinks, and chipset from
+  their own sensors, drives the CPU tower fan from measured RPM, drives the
+  chipset fan from the chipset sensor, and flashes a red package outline when
+  the package throttle counter increments.
+- Hover adds `fan/RPM · core max`, DIMM slot/module/temperature, chipset/VRM/
+  fan, and NVMe composite temperature.  The DDR4 line was shortened to fit the
+  300 px panel.
+- A hover QA pass caught a millidegree bug: hwmon values such as 86000 were
+  used as Celsius, turning the whole board red.  `read_celsius` now scales by
+  1000 and the live sensor test asserts a 0–200 °C range.
+
+### Board activity tier 3
+
+- The GPU stream now carries P-state, current/max PCIe generation and width,
+  instant power, max graphics/memory clocks, and four clock-throttle reasons.
+  The board draws a 16-lane PCIe edge strip (current width, generation color),
+  scales the SM lane shimmer by the clock ratio, draws a red card outline when
+  power/thermal throttling is active, and adds `300/2205 MHz · x16 g1 · P8` to
+  the hover.
+- `src/data/mem.mt` adds dirty/writeback bytes, swap-in/out rates, page-in/out,
+  and reclaim from `/proc/vmstat`.  The board spawns amber swap-out, green
+  swap-in, and rose writeback pulses along a DIMM → PCH → M.2 path.  The DDR4
+  hover gains a third line: `swap ↓ … ↑ … · dirty … · scan …/s`.
+- `src/data/irq.mt` classifies `snd_hda_intel`, `iwlwifi`, `nvidia`, `nvme`,
+  `xhci_hcd`, and wired-network lines from `/proc/interrupts`, keeps per-core
+  deltas, and ignores timer/IPI noise.  Per-core deltas brighten the CPU die;
+  the audio island gets an LED from real audio IRQs.
+- `src/data/wireless.mt` parses `/proc/net/wireless` (no `iw` child).  A real
+  M.2 E-key Wi-Fi card appears with two antennas, five signal bars, an iwlwifi
+  activity LED, a `WIFI` label, and a hover with interface/dBm/quality.  It is
+  hidden when no wireless interface exists.
+- `src/data/sensors.mt` reads the NVMe PCI device `current_link_speed` and
+  `current_link_width`; the M.2 sticks get a four-lane bar and the hover gains
+  `x4 g3`.
+- Tests grew to **13 files / 62 tests**, adding `tests/irq_test.mt`,
+  `tests/wireless_test.mt`, PCIe/pstate and memory-activity cases, and the swap
+  path orthogonality check.
+- GPU per-client accounting is deliberately not implemented: it needs a second
+  slow `nvidia-smi` process and is hover-only, not animation.
 
 ### GPU full pass
 
@@ -111,9 +193,13 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ### Tests and docs
 
-- 10 test files / **46 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`;
-  drive bus classification in `tests/parse_test.mt`; chip-fill math in
-  `tests/board_test.mt`.
+- 13 test files / **62 tests**. New `tests/dimm_test.mt`, `tests/gpu_test.mt`,
+  `tests/sensors_test.mt`, `tests/irq_test.mt`, `tests/wireless_test.mt`;
+  drive bus classification in `tests/parse_test.mt`; chip-fill math and signal
+  bars in `tests/board_test.mt`; disk/memory/network activity deltas in
+  `tests/parse_test.mt`; activity-level and pulse-size math in
+  `tests/board_test.mt`; sensor label/index/PCIe math and live discovery in
+  `tests/sensors_test.mt`; interrupt and wireless fixtures in their own files.
 - README, design docs, HANDOFF, screenshots and six-angle images refreshed.
 - `docs/mainboard-visible.png` is a real visible X11 window under Xvfb, not the
   hidden screenshot path.
@@ -124,17 +210,29 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 |---|---|
 | DIMM slots/modules | `/run/udev/data/+dmi:id` (world-readable udev DMI) |
 | Drive model/bus | `/run/udev/data/b<major>:<minor>` |
-| GPU clocks/power/fan/enc/dec | streamed `nvidia-smi` CSV |
+| Drive IOPS/queue/busy/await | `/proc/diskstats` fields 0–10 |
+| Packet/error/drop rates | `/proc/net/dev` fields 1–3 and 9–11 |
+| NIC link speed | `/sys/class/net/<if>/speed` |
+| CPU package/core temperature | `coretemp` hwmon + topology mapping |
+| Chipset / VRM / CPU fan | `asusec` hwmon |
+| DIMM temperature | four `jc42` SMBus sensors |
+| NVMe composite temperature / PCIe link | `nvme` hwmon + PCI sysfs |
+| CPU throttle events | `thermal_throttle/package_throttle_count` |
+| Swap / page / reclaim activity | `/proc/vmstat` |
+| Device interrupt deltas | `/proc/interrupts` |
+| Wi-Fi signal | `/proc/net/wireless` |
+| GPU clocks/power/fan/enc/dec, PCIe, P-state, throttle | streamed `nvidia-smi` CSV |
 
 ## Measured
 
-- Release steady state: **4.5–6.6 ms** typical, ~630 processes; first sample
-  18–30 ms (identity pass).
+- Release steady state: **4.5–6.9 ms** typical, ~600 processes; first sample
+  30–76 ms (identity pass plus one-time hwmon/EC discovery).
 - Debug steady state: ~10 ms.
 - Occasional host-load spikes reach ~25 ms; the hidden smoke's 40 ms ceiling
   stays green (`slow=0`).
-- Latest clean UI-tour soaks: dashboard **4.56 ms**, mainboard **4.69 ms**.
-- Release gate: `./test.sh --full --release` → 10 files / 46 tests, `slow=0`.
+- Latest clean UI-tour soaks: dashboard **6.89 ms**, mainboard **5.98 ms**.
+- Release gate: `./test.sh --full --release` → 13 files / 62 tests,
+  `sample_ms=5.84`, `slow=0`.
 - Hidden frame rate remains above 60 fps; the mainboard was 300–500 fps in
   release during the final soaks.
 
@@ -150,6 +248,27 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 - External classification is USB-driven; an eSATA drive can look internal.
 - Package fill is system-wide because DRAM interleaves; there is no per-stick
   used counter.
+- ASUS EC, SMBus, and NVMe thermal reads can block for 50–80 ms. They are
+  cached and refreshed on a 60-second phase; a slow refresh can still push one
+  real-use sample over the 40 ms smoke budget. A worker-thread sampler is the
+  next step for faster thermal updates.
+- Unlabelled nct6798 fan/PWM banks are skipped (reads reached 133 ms). The
+  labelled ASUS CPU fan drives the tower; boards without a labelled CPU fan
+  fall back to the temperature curve.
+- DIMM temperature sensors are mapped in discovery order; the SPD sensor order
+  is not standardized, so the per-module tint is sensor order, not a guaranteed
+  slot map. NVMe uses the composite temperature only; its PCIe generation and
+  width are read at discovery, not refreshed.
+- GPU per-client accounting is deferred: it would need a second slow
+  `nvidia-smi` process and is hover-only, not an animation source.
+- Swap/writeback pulses are wired and unit-tested, but this machine has no
+  active swap to exercise them visually. Page-in/out rates are used as activity
+  levels, not displayed in bytes.
+- Wi-Fi bitrate needs the `iw` child and is not shown; the card reports signal
+  level, quality, and iwlwifi interrupt activity only.
+- Interrupt sparks classify by device name and ignore timer/IPI lines, so they
+  mean real device work, not scheduler noise. The audio LED is dark when no
+  audio IRQ delta is present.
 - Battery path is untested (desktop has no battery).
 - The streaming `nvidia-smi` child is killed on normal exit and `Q`; an
   external SIGKILL of MTop can orphan it.
@@ -168,9 +287,11 @@ The pin is Milk Tea 0.30.3 at `~/.local/opt/mtc/0.30.3/bin/mtc`.
 
 ## Next steps
 
-1. Manual daily-driver pass; watch for sample spikes over 40 ms under load.
-2. AMD GPU, laptop battery, and X11 QA.
-3. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
-4. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
-5. Install script, desktop entry, icon.
-6. Worker-thread sampler if the 40 ms smoke ceiling is ever approached.
+1. Worker-thread sampler for the slow EC/NVMe/SMBus banks so thermal values can
+   refresh faster without a blocking sample.
+2. Optional GPU client hover via a slow `nvidia-smi --query-compute-apps` poll.
+3. Manual daily-driver pass; watch for sample spikes over 40 ms under load.
+4. AMD GPU, laptop battery, and X11 QA.
+5. Dynamic SATA/USB bay counts and eSATA classification, if hardware warrants.
+6. Presets, collapse-all, mouse-drag column widths, persisted window geometry.
+7. Install script, desktop entry, icon.

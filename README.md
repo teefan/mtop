@@ -36,8 +36,9 @@ budget on things a terminal cannot do:
 - **drop-in btop `.theme` import**;
 - a native options panel and a 60-second config.
 
-The parity matrix is in [`design/mtop.md`](design/mtop.md), and the feasibility
-report is in [`design/feasibility.md`](design/feasibility.md).
+The parity matrix is in [`design/mtop.md`](design/mtop.md), the feasibility
+report is in [`design/feasibility.md`](design/feasibility.md), and the board
+activity data map is in [`design/mainboard-activity.md`](design/mainboard-activity.md).
 
 ## Features
 
@@ -58,14 +59,19 @@ report is in [`design/feasibility.md`](design/feasibility.md).
   nice, start time, RSS/VSZ, disk I/O, executable, and signals.
 - **GPU** — NVIDIA via a one-second `nvidia-smi` stream; AMD via sysfs; a lit
   SM-activity die (aggregate utilization; the lane layout is schematic), VRAM
-  activity, NVENC/NVDEC tiles, board power, and real fan speed on the 3D board.
+  activity, NVENC/NVDEC tiles, PCIe link and P-state, throttle reasons, board
+  power, and real fan speed on the 3D board.
 - **3D mainboard** — a virtual board built from Raylib primitives: wireframe
   CPU package with one heat-colored die per core and a tower fan, real DIMM
-  slots, a GPU die with aggregate SM lanes and VRAM capacity blocks,
-  populated/empty M.2 and SATA drive cages, external USB enclosures with fill
-  gauges, chipset fan, orthogonally routed board traces, and animated
-  network/storage packets. Drag to orbit, wheel to zoom, hover a component for
-  live details.
+  slots, a GPU die with aggregate SM lanes, VRAM capacity blocks, a PCIe lane
+  strip, and throttle warnings; populated/empty M.2 and SATA drive cages with
+  per-drive activity LEDs, in-flight queue marks, await-colored latency, and
+  PCIe lane bars; external USB enclosures with fill gauges and activity; a
+  real Wi-Fi card with signal bars and iwlwifi activity; temperature-tinted
+  cores, DIMMs, NVMe, VRM, and chipset; a real-RPM CPU tower fan; throttle
+  flashes; audio and per-core interrupt sparks; swap/writeback packets; and
+  orthogonally routed board traces. Drag to orbit, wheel to zoom, hover a
+  component for live details.
 - **Battery** — percentage, charge state, and time remaining in the header pill.
 - **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
   standard directories.
@@ -172,11 +178,13 @@ mtop [options]
 Headless runs never map a window and print one machine-readable line:
 
 ```text
-mtop smoke frames=1800 samples=31 procs=580 first_ms=17.6 sample_ms=4.2 slow=0 theme=mtop
+mtop smoke frames=1800 samples=31 procs=580 first_ms=71.6 sample_ms=4.6 slow=0 theme=mtop
 ```
 
-`first_ms` is the one-time identity pass over every PID. `sample_ms` is the
-steady-state maximum; `slow` counts samples over 40 ms.
+`first_ms` is the one-time identity pass over every PID plus hwmon discovery.
+`sample_ms` is the steady-state maximum; `slow` counts samples over 40 ms.
+Slow EC, SMBus, and NVMe thermal banks are cached and refreshed on a
+60-second phase, because one read can block for tens of milliseconds.
 
 ## Data sources
 
@@ -185,17 +193,23 @@ steady-state maximum; `slow` counts samples over 40 ms.
 | CPU totals / per core | `/proc/stat` |
 | CPU model / frequency | `/proc/cpuinfo`, `scaling_cur_freq` fallback |
 | CPU temperature | `/sys/class/hwmon/*/temp*_input` + thermal-zone fallback |
-| Memory / swap | `/proc/meminfo` |
+| Per-core / DIMM / NVMe / VRM / chipset temperature, fan RPM | `/sys/class/hwmon/*` (`coretemp`, `asusec`, `jc42`, `nvme`) |
+| CPU throttle events | `/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count` |
+| Memory / swap | `/proc/meminfo` (incl. dirty/writeback) |
+| Swap / page / reclaim activity | `/proc/vmstat` |
 | DIMM slots / modules | `/run/udev/data/+dmi:id` (udev DMI database) |
 | Load / uptime | `/proc/loadavg`, `/proc/uptime` |
 | Network | `/proc/net/dev`, `/sys/class/net/*/operstate`, one `ip` call |
+| Device interrupt deltas | `/proc/interrupts` |
+| Wi-Fi signal | `/proc/net/wireless` |
 | Mounts / capacity | `/proc/self/mounts`, `statvfs(3)` |
 | Drive model / bus | `/run/udev/data/b<major>:<minor>` (USB vs internal) |
-| Disk I/O | `/proc/diskstats` |
+| Disk I/O / IOPS / queue / await | `/proc/diskstats` |
+| NVMe link generation / width | `/sys/bus/pci/devices/*/current_link_*` |
 | Processes | `/proc/<pid>/{stat,status,comm,cmdline}` |
 | Users | `/etc/passwd` |
 | Battery | `/sys/class/power_supply/BAT*/` |
-| NVIDIA GPU | `nvidia-smi -lms 1000` (streamed, non-blocking; utilization, memory, clocks, power, fan, encoder/decoder) |
+| NVIDIA GPU | `nvidia-smi -lms 1000` (streamed; utilization, memory, clocks, power, fan, encoder/decoder, PCIe link, P-state, throttle reasons) |
 | AMD GPU | `/sys/class/drm/card*/device/` |
 
 ## Architecture
@@ -241,11 +255,15 @@ still passes.
 | `src/c/linux.mt` | The entire raw Linux ABI surface |
 | `src/data/` | `/proc` and `/sys` parsers, DIMM inventory, drive grouping, the snapshot |
 | `src/data/dimm.mt` | DIMM slots/modules from the udev DMI record; no root |
+| `src/data/sensors.mt` | Cached hwmon temperatures/fans, CPU throttle counters, NVMe link state |
+| `src/data/irq.mt` | Per-device and per-core interrupt deltas |
+| `src/data/wireless.mt` | Wi-Fi link quality from `/proc/net/wireless` |
 | `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
 | `src/ui/board.mt` | The 3D mainboard scene, camera, packets, HUD, hover |
-| `tests/` | 10 files / 46 tests: parsers, DIMM inventory, drive classification, GPU telemetry, format, history, proc, theme, config, board math, real `/proc` |
+| `tests/` | 13 files / 62 tests: parsers, DIMM inventory, sensors, interrupts, wireless, drive classification, disk/network activity, GPU telemetry, format, history, proc, theme, config, board math, real `/proc` |
 | `design/mtop.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
+| `design/mainboard-activity.md` | Board activity sources, animation mapping, roadmap |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
 | `scripts/ui-tour.sh` | Hidden screenshots and two 1,800-frame soaks |
 | `scripts/board-angles.sh` | Six-angle 3D screenshots for QA and docs |
@@ -286,11 +304,13 @@ mtc test tests
 MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/opencode/mtop-ui-tour
 ```
 
-Ten test files cover synthetic `/proc` fixtures, DIMM inventory and drive
-classification, NVIDIA telemetry CSV (including `[N/A]` sentinels), number
-formatting, history ring behaviour, sorting/filtering/tree rows, btop theme
-parsing, config round trips, 3D packet/path and lane math, and a real
-two-sample `/proc` integration run.
+Thirteen test files cover synthetic `/proc` fixtures, DIMM inventory and drive
+classification, disk/network activity deltas, memory swap/reclaim counters,
+sensor label/index math and live hwmon discovery, NVIDIA telemetry CSV
+(including `[N/A]` sentinels and PCIe/P-state fields), interrupt and wireless
+parsing, number formatting, history ring behaviour, sorting/filtering/tree
+rows, btop theme parsing, config round trips, 3D packet/path/lane math, and a
+real two-sample `/proc` integration run.
 
 The UI tour is hidden-window only. It captures main, mainboard, help, options,
 signal, filter, and tree screens; then runs a 1,800-frame dashboard soak and a
@@ -304,12 +324,12 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 
 | Metric | Value |
 |---|---|
-| Steady-state sample, ~630 processes | **4.5–6.6 ms** typical; 25 ms worst observed under host load |
-| First sample (identity pass) | 17–24 ms |
+| Steady-state sample, ~630 processes | **4.5–6.9 ms** typical; 25 ms worst observed under host load |
+| First sample (identity + hwmon discovery) | 30–76 ms |
 | Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
 | Release binary | 2.5 MB |
 | RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
-| Tests | 10 files, 46 tests, 0 failures |
+| Tests | 13 files, 62 tests, 0 failures |
 
 ## Status
 
@@ -322,6 +342,9 @@ On the development machine (i9-9900K, 32 GiB, RTX 2080 Ti, release build):
 - [x] Battery + NVIDIA streaming + AMD sysfs
 - [x] GPU die: aggregate SM lanes, VRAM activity, NVENC/NVDEC, power, real fan
 - [x] Real DIMM slots and internal/external drive cages with fill
+- [x] Real fan RPM, per-core/DIMM/NVMe/VRM/chipset thermal tint, throttle flash
+- [x] GPU PCIe/P-state/throttle, NVMe link state, swap/writeback pulses
+- [x] Audio/per-core interrupt sparks and a real Wi-Fi card with signal bars
 - [x] btop theme import, options panel, config
 - [x] Hidden-window tour, screenshots, soak
 - [ ] Manual daily-driver pass on a real desktop

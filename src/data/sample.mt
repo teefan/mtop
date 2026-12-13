@@ -4,10 +4,13 @@ import data.battery as battery
 import data.cpu as cpu
 import data.disk as disk
 import data.gpu as gpu
+import data.irq as irq
 import data.mem as mem
 import data.net as net
 import data.proc as procs
+import data.sensors as sensors
 import data.system as system
+import data.wireless as wireless
 import sys
 
 public struct Snapshot:
@@ -19,6 +22,9 @@ public struct Snapshot:
     processes: procs.ProcState
     gpu: gpu.GpuState
     battery: battery.BatteryState
+    sensors: sensors.Sensors
+    irq: irq.IrqState
+    wireless: wireless.WirelessState
     sample_ms: double
     interval_seconds: double
 
@@ -34,6 +40,9 @@ extending Snapshot:
             processes = procs.ProcState.create(),
             gpu = gpu.GpuState.create(),
             battery = battery.BatteryState.create(),
+            sensors = sensors.Sensors.create(),
+            irq = irq.IrqState.create(),
+            wireless = wireless.WirelessState.create(),
             sample_ms = 0.0,
             interval_seconds = 1.0,
         )
@@ -47,6 +56,9 @@ extending Snapshot:
         this.processes.release()
         this.gpu.release()
         this.battery.release()
+        this.sensors.release()
+        this.irq.release()
+        this.wireless.release()
 
     ## The first call performs the full identity work; later calls are steady
     ## state.  `interval` is the wall time since the previous sample and is used
@@ -55,7 +67,10 @@ extending Snapshot:
         this.interval_seconds = interval
         this.system.refresh(sys.page_size())
         this.cpu.refresh()
-        this.memory.refresh()
+        this.sensors.refresh()
+        this.irq.refresh()
+        this.wireless.refresh()
+        this.memory.refresh(interval)
         this.network.refresh(interval)
         this.disks.refresh(interval)
         let ignored = if this.gpu.streaming: this.gpu.stream.pid else: 0

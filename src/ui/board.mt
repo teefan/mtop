@@ -7,7 +7,9 @@
 ## `/proc` access lives here.
 
 import data.disk as disk
+import data.irq as irq
 import data.sample as sample
+import data.sensors as sensors
 import format
 import std.math as math
 import std.raylib as rl
@@ -20,7 +22,7 @@ import ui.theme as theme
 const BOARD_W: float = 22.0
 const BOARD_D: float = 16.0
 const BOARD_TOP: float = 0.46
-const PULSE_CAPACITY: int = 24
+const PULSE_CAPACITY: int = 48
 const TRACE_RADIUS: float = 0.04
 const TRACE_Y: float = BOARD_TOP + 0.115
 const POWER_Y: float = BOARD_TOP + 0.025
@@ -50,12 +52,17 @@ const GPU_Z: float = 5.0
 const PCH_X: float = 8.0
 const PCH_Z: float = 3.0
 const M2_Z: float = -6.2
+const WIFI_X: float = 5.2
+const WIFI_Z: float = -6.6
 
 public enum PulseKind: int
     net_down = 0
     net_up = 1
     disk_read = 2
     disk_write = 3
+    swap_out = 4
+    swap_in = 5
+    writeback = 6
 
 
 struct Pulse:
@@ -63,6 +70,7 @@ struct Pulse:
     kind: PulseKind
     t: float
     speed: float
+    size: float
 
 
 struct Hover:
@@ -80,6 +88,9 @@ public struct State:
     net_up_accum: float
     disk_read_accum: float
     disk_write_accum: float
+    swap_out_accum: float
+    swap_in_accum: float
+    writeback_accum: float
     pulses: array[Pulse, PULSE_CAPACITY]
 
 
@@ -96,6 +107,9 @@ extending State:
             net_up_accum = 0.0,
             disk_read_accum = 0.0,
             disk_write_accum = 0.0,
+            swap_out_accum = 0.0,
+            swap_in_accum = 0.0,
+            writeback_accum = 0.0,
             pulses = zero[array[Pulse, PULSE_CAPACITY]],
         )
 
@@ -125,20 +139,31 @@ extending State:
 
         var down: double = 0.0
         var up: double = 0.0
+        var down_pps: double = 0.0
+        var up_pps: double = 0.0
         match snapshot.network.selected_interface():
             Option.some as payload:
                 down = payload.value.rx_rate
                 up = payload.value.tx_rate
+                down_pps = payload.value.rx_pps
+                up_pps = payload.value.tx_pps
             Option.none:
                 pass
-        let down_level = rate_level(down)
-        let up_level = rate_level(up)
+        var down_average: double = 0.0
+        if down_pps > 0.0:
+            down_average = down / down_pps
+        var up_average: double = 0.0
+        if up_pps > 0.0:
+            up_average = up / up_pps
+        let down_level = maxf(rate_level(down), packet_level(down_pps))
+        let up_level = maxf(rate_level(up), packet_level(up_pps))
         this.net_down_accum = accumulate_pulses(
             ref_of(this),
             this.net_down_accum,
             down_level,
             PulseKind.net_down,
             step,
+            pulse_size(down_average),
         )
         this.net_up_accum = accumulate_pulses(
             ref_of(this),
@@ -146,16 +171,30 @@ extending State:
             up_level,
             PulseKind.net_up,
             step,
+            pulse_size(up_average),
         )
 
-        let read_level = rate_level(snapshot.disks.read_rate)
-        let write_level = rate_level(snapshot.disks.write_rate)
+        let read_level = maxf(
+            rate_level(snapshot.disks.read_rate),
+            activity_level(snapshot.disks.read_iops),
+        )
+        let write_level = maxf(
+            rate_level(snapshot.disks.write_rate),
+            activity_level(snapshot.disks.write_iops),
+        )
+        var read_average: double = 0.0
+        if snapshot.disks.read_iops > 0.0:
+            read_average = snapshot.disks.read_rate / snapshot.disks.read_iops
+        var write_average: double = 0.0
+        if snapshot.disks.write_iops > 0.0:
+            write_average = snapshot.disks.write_rate / snapshot.disks.write_iops
         this.disk_read_accum = accumulate_pulses(
             ref_of(this),
             this.disk_read_accum,
             read_level,
             PulseKind.disk_read,
             step,
+            pulse_size(read_average),
         )
         this.disk_write_accum = accumulate_pulses(
             ref_of(this),
@@ -163,6 +202,38 @@ extending State:
             write_level,
             PulseKind.disk_write,
             step,
+            pulse_size(write_average),
+        )
+
+        let swap_out_level = rate_level(snapshot.memory.swap_out_rate)
+        let swap_in_level = rate_level(snapshot.memory.swap_in_rate)
+        let writeback_level = maxf(
+            activity_level(snapshot.memory.page_out_rate),
+            activity_level(snapshot.memory.reclaim_rate),
+        )
+        this.swap_out_accum = accumulate_pulses(
+            ref_of(this),
+            this.swap_out_accum,
+            swap_out_level,
+            PulseKind.swap_out,
+            step,
+            0.9,
+        )
+        this.swap_in_accum = accumulate_pulses(
+            ref_of(this),
+            this.swap_in_accum,
+            swap_in_level,
+            PulseKind.swap_in,
+            step,
+            0.9,
+        )
+        this.writeback_accum = accumulate_pulses(
+            ref_of(this),
+            this.writeback_accum,
+            writeback_level,
+            PulseKind.writeback,
+            step,
+            0.9,
         )
 
         var index: ptr_uint = 0
@@ -257,20 +328,87 @@ public function rate_level(rate: double) -> float:
     return float<-level
 
 
+## Packet rate on a 0..1 scale.  100 pps is visible, 10k pps is saturated.
+public function packet_level(pps: double) -> float:
+    if pps <= 0.0:
+        return 0.0
+    let level = math.log10(1.0 + pps) / 4.5
+    if level <= 0.0:
+        return 0.0
+    if level >= 1.0:
+        return 1.0
+    return float<-level
+
+
+## I/O operations per second on a 0..1 scale.  10k IOPS saturates.
+public function activity_level(iops: double) -> float:
+    if iops <= 0.0:
+        return 0.0
+    let level = math.log10(1.0 + iops) / 4.0
+    if level <= 0.0:
+        return 0.0
+    if level >= 1.0:
+        return 1.0
+    return float<-level
+
+
+public function queue_level(in_flight: ulong) -> float:
+    let level = float<-in_flight / 8.0
+    return clamp_float(level, 0.0, 1.0)
+
+
+## Average await on a 0..1 scale; 2 ms is idle, 50 ms is saturated.
+public function latency_level(await_ms: float) -> float:
+    if await_ms <= 2.0:
+        return 0.0
+    if await_ms >= 50.0:
+        return 1.0
+    return (await_ms - 2.0) / 48.0
+
+
+## Packet and I/O orbs grow with the average transfer size.
+public function pulse_size(average_bytes: double) -> float:
+    if average_bytes <= 0.0:
+        return 1.0
+    let level = math.log10(1.0 + average_bytes) / 6.0
+    return clamp_float(float<-(0.7 + level * 0.9), 0.7, 1.6)
+
+
+function maxf(left: float, right: float) -> float:
+    if left > right:
+        return left
+    return right
+
+
+function await_color(
+    palette: theme.Theme,
+    await_ms: float,
+    valid: bool,
+) -> rl.Color:
+    if not valid:
+        return palette.dim
+    if await_ms < 5.0:
+        return palette.good
+    if await_ms < 20.0:
+        return palette.warn
+    return palette.bad
+
+
 function accumulate_pulses(
     state: ref[State],
     accumulator: float,
     level: float,
     kind: PulseKind,
     step: float,
+    size: float,
 ) -> float:
     var next = accumulator
     if level <= 0.0:
         return 0.0
     next += step * (0.7 + level * 8.0)
     var spawned: int = 0
-    while next >= 1.0 and spawned < 3:
-        spawn_pulse(state, kind, 1.0 + level * 0.8)
+    while next >= 1.0 and spawned < 2:
+        spawn_pulse(state, kind, 1.0 + level * 0.8, size)
         next -= 1.0
         spawned += 1
     if next > 3.0:
@@ -278,7 +416,12 @@ function accumulate_pulses(
     return next
 
 
-function spawn_pulse(state: ref[State], kind: PulseKind, speed: float) -> void:
+function spawn_pulse(
+    state: ref[State],
+    kind: PulseKind,
+    speed: float,
+    size: float,
+) -> void:
     var index: ptr_uint = 0
     while index < PULSE_CAPACITY:
         if not state.pulses[index].active:
@@ -287,6 +430,7 @@ function spawn_pulse(state: ref[State], kind: PulseKind, speed: float) -> void:
                 kind = kind,
                 t = 0.0,
                 speed = speed,
+                size = size,
             )
             return
         index += 1
@@ -366,7 +510,7 @@ public function draw(
 ) -> void:
     state.update(dt, snapshot)
     let camera = make_camera(state, screen_height)
-    let hover = hover_at(camera, bounds)
+    let hover = hover_at(camera, bounds, snapshot)
 
     rl.begin_mode_3d(camera)
     draw_floor(palette)
@@ -376,9 +520,10 @@ public function draw(
     draw_memory(palette, snapshot, clock)
     draw_gpu(palette, snapshot, state, clock)
     draw_storage(palette, snapshot, clock)
+    draw_wireless(palette, snapshot, clock)
     draw_chipset(palette, snapshot, clock)
     draw_network(palette, snapshot, clock)
-    draw_power(palette)
+    draw_power(palette, snapshot, clock)
     draw_fans(palette, snapshot, clock)
     draw_pulses(palette, state)
     if hover.index >= 0:
@@ -750,7 +895,17 @@ function draw_cpu(
         let x = CPU_X - area / 2.0 + cell * (float<-column + 0.5)
         let z = CPU_Z - area / 2.0 + cell * (float<-row + 0.5)
         let percent = snapshot.cpu.cores[index]
-        let heat = theme.heat(palette, percent)
+        var heat = theme.heat(palette, percent)
+        let core_temp = snapshot.sensors.logical_core_temp(index)
+        if core_temp > -100.0:
+            let temp_heat = theme.heat(
+                palette, sensors.temperature_level(core_temp) * 100.0
+            )
+            heat = theme.mix(heat, temp_heat, 0.45)
+        var irq_level: float = 0.0
+        let irq_count = snapshot.irq.core_delta(index)
+        if irq_count > 0:
+            irq_level = activity_level(double<-irq_count)
         let body = theme.mix(palette.panel_alt, heat, 0.35)
         rl.draw_cube(
             rl.Vector3(x = x, y = BOARD_TOP + 0.24, z = z),
@@ -767,7 +922,11 @@ function draw_cpu(
             theme.dimmed(heat, 160),
         )
         let pulse = float<-(0.85 + 0.15 * math.sin(clock * 1.8 + double<-index * 0.7))
-        let die = theme.mix(heat, palette.text, 0.05 + 0.06 * pulse)
+        let die = theme.mix(
+            heat,
+            palette.text,
+            0.05 + 0.06 * pulse + 0.10 * irq_level,
+        )
         rl.draw_cube(
             rl.Vector3(x = x, y = BOARD_TOP + 0.325, z = z),
             core_size * 0.82,
@@ -789,19 +948,29 @@ function draw_cpu(
     ## The package lid is wireframe plus a thin glass plate: the heat map stays
     ## readable from every camera angle.
     let lid_y = BOARD_TOP + 0.56
+    var lid_color = palette.cpu_accent
+    let package_temp = snapshot.sensors.package_c
+    if package_temp > -100.0:
+        lid_color = theme.mix(
+            palette.cpu_accent,
+            theme.heat(
+                palette, sensors.temperature_level(package_temp) * 100.0
+            ),
+            0.35,
+        )
     rl.draw_cube_wires(
         rl.Vector3(x = CPU_X, y = lid_y, z = CPU_Z),
         4.0,
         0.38,
         4.0,
-        theme.dimmed(palette.cpu_accent, 140),
+        theme.dimmed(lid_color, 140),
     )
     rl.draw_cube_wires(
         rl.Vector3(x = CPU_X, y = lid_y, z = CPU_Z),
         3.62,
         0.30,
         3.62,
-        theme.dimmed(palette.cpu_accent, 75),
+        theme.dimmed(lid_color, 75),
     )
     let posts: array[rl.Vector3, 4] = (
         rl.Vector3(x = CPU_X - 1.9, y = BOARD_TOP + 0.37, z = CPU_Z - 1.9),
@@ -812,8 +981,18 @@ function draw_cpu(
     index = 0
     while index < posts.as_span().len:
         let post = posts[index]
-        rl.draw_cylinder(post, 0.045, 0.045, 0.38, 6, palette.cpu_accent)
+        rl.draw_cylinder(post, 0.045, 0.045, 0.38, 6, lid_color)
         index += 1
+    ## A throttle event lasts until the next one-second sample, so the package
+    ## flashes for a handful of frames rather than a single frame.
+    if snapshot.sensors.throttle_delta > 0:
+        rl.draw_cube_wires(
+            rl.Vector3(x = CPU_X, y = lid_y, z = CPU_Z),
+            4.24,
+            0.42,
+            4.24,
+            palette.bad,
+        )
 
 
 struct DimmLayout:
@@ -911,7 +1090,8 @@ function draw_memory(
             theme.dimmed(palette.disk_accent, 205),
         )
         if populated:
-            draw_dimm(palette, x, slot, used, clock, geometry)
+            let slot_temp = snapshot.sensors.dimm_temp(slot)
+            draw_dimm(palette, x, slot, used, clock, geometry, slot_temp)
         else:
             ## An empty socket: dark cavity plus the retention clips.
             rl.draw_cube(
@@ -945,12 +1125,21 @@ function draw_dimm(
     used: float,
     clock: double,
     geometry: DimmGeometry,
+    temp_c: float,
 ) -> void:
     let body_height: float = 1.34
     let body_bottom = BOARD_TOP + 0.14
     let body_y = body_bottom + body_height / 2.0
     let body_top = body_bottom + body_height
-    let body_color = theme.mix(palette.panel_alt, palette.border_bright, 0.35)
+    var body_color = theme.mix(
+        palette.panel_alt, palette.border_bright, 0.35
+    )
+    var edge_color = palette.mem_accent
+    if temp_c > -100.0:
+        edge_color = theme.heat(
+            palette, sensors.temperature_level(temp_c) * 100.0
+        )
+        body_color = theme.mix(body_color, edge_color, 0.30)
     ## The PCB.  The memory packages on both faces carry the fill; see
     ## `draw_dimm_chip`.
     rl.draw_cube(
@@ -1018,7 +1207,7 @@ function draw_dimm(
         geometry.top_width - 0.02,
         0.02,
         0.10,
-        theme.dimmed(palette.mem_accent, 220),
+        theme.dimmed(edge_color, 220),
     )
     ## The keying notch in the contact edge.
     rl.draw_cube(
@@ -1121,6 +1310,17 @@ function draw_gpu(
     let die_x = card_x
     let die_z = GPU_Z - 0.18
     let utilization = state.gpu_load
+    var clock_ratio: double = 0.0
+    if snapshot.gpu.clock_graphics_max_mhz > 0:
+        clock_ratio = (
+            double<-snapshot.gpu.sm_clock_mhz
+            / double<-snapshot.gpu.clock_graphics_max_mhz
+        )
+        if clock_ratio < 0.0:
+            clock_ratio = 0.0
+        if clock_ratio > 1.0:
+            clock_ratio = 1.0
+    let lane_wave_speed: double = 1.6 + clock_ratio * 3.0
     let glow = theme.mix(palette.proc_accent, theme.heat(palette, utilization), 0.45)
     box(
         rl.Vector3(x = card_x, y = BOARD_TOP + 0.40, z = GPU_Z),
@@ -1153,6 +1353,36 @@ function draw_gpu(
         theme.dimmed(glow, 160),
     )
 
+    ## PCIe host link: the lit lane count and generation color are real; the
+    ## strip itself is a schematic of the card edge.
+    let link_gen = snapshot.gpu.pcie_gen
+    let link_width = snapshot.gpu.pcie_width
+    let link_max = snapshot.gpu.pcie_width_max
+    var link_lanes = link_max
+    if link_lanes <= 0:
+        link_lanes = 16
+    if link_lanes > 16:
+        link_lanes = 16
+    var link_color = palette.accent2
+    if link_gen >= 3:
+        link_color = palette.good
+    let link_y = BOARD_TOP + 0.665
+    let link_z = GPU_Z - 1.02
+    var link_lane: int = 0
+    while link_lane < link_lanes:
+        let x = -8.0 + float<-link_lane * 0.54
+        var color = theme.dimmed(palette.border, 120)
+        if link_width > 0 and link_lane < link_width:
+            color = link_color
+        rl.draw_cube(
+            rl.Vector3(x = x, y = link_y, z = link_z),
+            0.30,
+            0.025,
+            0.10,
+            color,
+        )
+        link_lane += 1
+
     ## The die is the X-ray core: a dark substrate, 32 aggregate SM lanes, and
     ## a wireframe lid.  The lane pattern is schematic; the lit count is the
     ## real aggregate utilization reported by the driver.
@@ -1177,7 +1407,7 @@ function draw_gpu(
         var color = theme.mix(palette.panel_alt, palette.proc_accent, 0.10)
         if lit:
             let wave = float<-(0.82 + 0.18 * math.sin(
-                clock * 3.2 - double<-column * 0.8
+                clock * lane_wave_speed - double<-column * 0.8
             ))
             color = theme.mix(
                 palette.proc_accent, palette.text, 0.18 + 0.20 * wave
@@ -1365,8 +1595,11 @@ function draw_gpu(
             palette.disk_accent,
         )
         connector += 1
+    var power_value = snapshot.gpu.power_w
+    if snapshot.gpu.power_instant_w >= 0.0:
+        power_value = snapshot.gpu.power_instant_w
     let lit_segments = power_segments(
-        snapshot.gpu.power_w, snapshot.gpu.power_limit_w
+        power_value, snapshot.gpu.power_limit_w
     )
     var segment: int = 0
     while segment < 4:
@@ -1414,6 +1647,14 @@ function draw_gpu(
             blade_color,
         )
         fan += 1
+    if snapshot.gpu.throttled():
+        rl.draw_cube_wires(
+            rl.Vector3(x = card_x, y = BOARD_TOP + 0.40, z = GPU_Z),
+            10.7,
+            0.38,
+            2.3,
+            palette.bad,
+        )
 
 
 function draw_storage(
@@ -1426,16 +1667,108 @@ function draw_storage(
     draw_usb_drives(palette, snapshot, clock)
 
 
+## Signal bars: -50 dBm or better is five, -80 or worse is one.
+public function signal_bars(level_dbm: int) -> int:
+    if level_dbm == 0:
+        return 0
+    if level_dbm >= -50:
+        return 5
+    if level_dbm >= -60:
+        return 4
+    if level_dbm >= -70:
+        return 3
+    if level_dbm >= -80:
+        return 2
+    return 1
+
+
+function draw_wireless(
+    palette: theme.Theme,
+    snapshot: ref[sample.Snapshot],
+    clock: double,
+) -> void:
+    if not snapshot.wireless.present:
+        return
+    let card_y = BOARD_TOP + 0.12
+    box(
+        rl.Vector3(x = WIFI_X, y = card_y, z = WIFI_Z),
+        1.8,
+        0.16,
+        0.9,
+        theme.mix(palette.panel, palette.net_accent, 0.16),
+        palette.net_accent,
+    )
+    ## Two antennas at the rear edge.
+    var antenna: int = 0
+    while antenna < 2:
+        let x = WIFI_X - 0.45 + float<-antenna * 0.9
+        rl.draw_cylinder(
+            rl.Vector3(x = x, y = card_y + 0.55, z = WIFI_Z - 0.38),
+            0.035,
+            0.035,
+            1.0,
+            6,
+            theme.dimmed(palette.disk_accent, 220),
+        )
+        rl.draw_cylinder(
+            rl.Vector3(x = x, y = card_y + 1.06, z = WIFI_Z - 0.38),
+            0.05,
+            0.05,
+            0.08,
+            8,
+            palette.net_accent,
+        )
+        antenna += 1
+    ## Five signal bars, lit from the real /proc/net/wireless level.
+    let bars = signal_bars(snapshot.wireless.level_dbm)
+    var bar: int = 0
+    while bar < 5:
+        let height = 0.07 + float<-bar * 0.05
+        var color = theme.dimmed(palette.border, 120)
+        if bar < bars:
+            if bars >= 4:
+                color = palette.good
+            else if bars >= 2:
+                color = palette.warn
+            else:
+                color = palette.bad
+        rl.draw_cube(
+            rl.Vector3(
+                x = WIFI_X - 0.55 + float<-bar * 0.20,
+                y = card_y + 0.08 + height / 2.0,
+                z = WIFI_Z + 0.10,
+            ),
+            0.12,
+            height,
+            0.12,
+            color,
+        )
+        bar += 1
+    ## The card LED follows iwlwifi interrupt deltas.
+    let wifi_delta = snapshot.irq.delta_for(irq.IrqKind.wifi)
+    var wifi_level: float = 0.0
+    if wifi_delta > 0:
+        wifi_level = activity_level(double<-wifi_delta)
+    let blink = 0.35 + 0.65 * math.abs(
+        math.sin(clock * (2.0 + double<-wifi_level * 10.0))
+    )
+    var led_color = theme.dimmed(palette.accent2, 80)
+    if wifi_delta > 0:
+        led_color = theme.dimmed(
+            palette.accent2, ubyte<-int<-(80.0 + 175.0 * blink)
+        )
+    rl.draw_sphere(
+        rl.Vector3(x = WIFI_X + 0.72, y = card_y + 0.10, z = WIFI_Z + 0.25),
+        0.05,
+        led_color,
+    )
+
+
 function draw_m2_slots(
     palette: theme.Theme,
     snapshot: ref[sample.Snapshot],
     clock: double,
 ) -> void:
-    let activity = float<-clamp_float(
-        float<-(snapshot.disks.read_rate + snapshot.disks.write_rate) / 65536.0,
-        0.0,
-        100.0,
-    )
     var slot: int = 0
     while slot < 2:
         let z = M2_Z + float<-slot * 1.25
@@ -1453,8 +1786,21 @@ function draw_m2_slots(
         if index >= 0:
             match snapshot.disks.drives.at(ptr_uint<-index):
                 Option.some as payload:
+                    let motion = snapshot.disks.activity_for(
+                        payload.value.name.as_str()
+                    )
+                    let temp_c = snapshot.sensors.nvme_temp(
+                        payload.value.name.as_str()
+                    )
+                    let link_gen = snapshot.sensors.nvme_gen_for(
+                        payload.value.name.as_str()
+                    )
+                    let link_width = snapshot.sensors.nvme_width_for(
+                        payload.value.name.as_str()
+                    )
                     draw_m2_stick(
-                        palette, payload.value, z, clock, slot, activity
+                        palette, payload.value, z, clock, slot, motion,
+                        temp_c, link_gen, link_width,
                     )
                 Option.none:
                     pass
@@ -1476,15 +1822,27 @@ function draw_m2_stick(
     z: float,
     clock: double,
     slot: int,
-    activity_percent: float,
+    motion: disk.DeviceActivity,
+    temp_c: float,
+    link_gen: int,
+    link_width: int,
 ) -> void:
     let stick_y = BOARD_TOP + 0.21
+    var pcb_color = theme.mix(palette.panel, palette.disk_accent, 0.14)
+    if temp_c > -100.0:
+        pcb_color = theme.mix(
+            pcb_color,
+            theme.heat(
+                palette, sensors.temperature_level(temp_c) * 100.0
+            ),
+            0.28,
+        )
     box(
         rl.Vector3(x = 0.0, y = stick_y, z = z),
         4.4,
         0.12,
         0.38,
-        theme.mix(palette.panel, palette.disk_accent, 0.14),
+        pcb_color,
         palette.disk_accent,
     )
     ## A recessed capacity window along the PCB: the bright part is what is
@@ -1507,12 +1865,46 @@ function draw_m2_stick(
             0.14,
             drive_fill_color(palette, fraction * 100.0),
         )
-    let activity = theme.heat(palette, activity_percent)
-    let blink = 0.55 + 0.45 * math.sin(clock * 7.0 + double<-slot * 2.0)
+    ## Four PCIe lanes on the back edge: the lit count and generation color are
+    ## real; the strip is a schematic.
+    var link_color = palette.accent2
+    if link_gen >= 3:
+        link_color = palette.good
+    var link_lane: int = 0
+    while link_lane < 4:
+        var color = theme.dimmed(palette.border, 120)
+        if link_width > 0 and link_lane < link_width:
+            color = link_color
+        rl.draw_cube(
+            rl.Vector3(
+                x = -0.45 + float<-link_lane * 0.30,
+                y = stick_y + 0.085,
+                z = z + 0.22,
+            ),
+            0.18,
+            0.02,
+            0.06,
+            color,
+        )
+        link_lane += 1
+    let level = maxf(
+        activity_level(motion.read_iops + motion.write_iops),
+        motion.busy_percent / 100.0,
+    )
+    let led_color = await_color(palette, motion.await_ms, motion.valid)
+    let blink = 0.35 + 0.65 * math.abs(
+        math.sin(clock * (1.5 + double<-level * 11.0) + double<-slot)
+    )
+    var base_alpha = 35.0
+    if motion.valid:
+        base_alpha = 60.0
+    let alpha = int<-clamp_float(
+        float<-(base_alpha + 170.0 * double<-level * blink), 35.0, 255.0
+    )
     rl.draw_sphere(
-        rl.Vector3(x = 2.25, y = stick_y + 0.06, z = z),
+        rl.Vector3(x = -2.25, y = stick_y + 0.08, z = z),
         0.06,
-        theme.dimmed(activity, ubyte<-int<-(75.0 + 180.0 * blink)),
+        theme.dimmed(led_color, ubyte<-alpha),
     )
 
 
@@ -1529,12 +1921,16 @@ function draw_sata_cage(
         )
         var connected = false
         var fraction = 0.0
+        var motion = disk.DeviceActivity.empty()
         if index >= 0:
             match snapshot.disks.drives.at(ptr_uint<-index):
                 Option.some as payload:
                     connected = true
                     fraction = clamp_float(
                         payload.value.used_percent / 100.0, 0.0, 1.0
+                    )
+                    motion = snapshot.disks.activity_for(
+                        payload.value.name.as_str()
                     )
                 Option.none:
                     pass
@@ -1548,6 +1944,7 @@ function draw_sata_cage(
             connected,
             palette.disk_accent,
             clock,
+            motion,
         )
         bay += 1
 
@@ -1573,6 +1970,7 @@ function draw_usb_drives(
             false,
             palette.net_accent,
             clock,
+            disk.DeviceActivity.empty(),
         )
         return
     let start_x = -float<-(shown - 1) * 1.50 / 2.0
@@ -1583,11 +1981,15 @@ function draw_usb_drives(
             ref_of(snapshot.disks), disk.DriveKind.usb, slot
         )
         var fraction = 0.0
+        var motion = disk.DeviceActivity.empty()
         if index >= 0:
             match snapshot.disks.drives.at(ptr_uint<-index):
                 Option.some as payload:
                     fraction = clamp_float(
                         payload.value.used_percent / 100.0, 0.0, 1.0
+                    )
+                    motion = snapshot.disks.activity_for(
+                        payload.value.name.as_str()
                     )
                 Option.none:
                     pass
@@ -1598,9 +2000,10 @@ function draw_usb_drives(
             0.34,
             0.72,
             fraction,
-            true,
+            index >= 0,
             palette.net_accent,
             clock,
+            motion,
         )
         ## USB port on the back edge of the enclosure.
         rl.draw_cube(
@@ -1633,6 +2036,7 @@ function draw_drive_cage(
     connected: bool,
     accent: rl.Color,
     clock: double,
+    motion: disk.DeviceActivity,
 ) -> void:
     let bottom = center.y - height / 2.0
     ## A wireframe cage rather than a solid shell: the fill block inside is the
@@ -1668,17 +2072,43 @@ function draw_drive_cage(
                 depth * 0.82,
                 theme.mix(fill, palette.text, 0.35),
             )
-        let blink = 0.55 + 0.45 * math.sin(
-            clock * 5.0 + double<-center.z * 2.0
+        let level = maxf(
+            activity_level(motion.read_iops + motion.write_iops),
+            motion.busy_percent / 100.0,
+        )
+        let led_color = if motion.valid: await_color(
+            palette, motion.await_ms, true
+        ) else: accent
+        let blink = 0.35 + 0.65 * math.abs(
+            math.sin(
+                clock * (1.2 + double<-level * 10.0)
+                + double<-center.z * 2.0,
+            ),
+        )
+        var base_alpha = 35.0
+        if motion.valid:
+            base_alpha = 60.0
+        let alpha = int<-clamp_float(
+            float<-(base_alpha + 170.0 * double<-level * blink), 35.0, 255.0
         )
         rl.draw_sphere(
             rl.Vector3(
-                x = center.x + width / 2.0 - 0.06,
-                y = center.y + height / 2.0 - 0.06,
-                z = center.z + depth / 2.0 - 0.06,
+                x = center.x,
+                y = center.y + height / 2.0 + 0.04,
+                z = center.z,
             ),
             0.035,
-            theme.dimmed(accent, ubyte<-int<-(70.0 + 170.0 * blink)),
+            theme.dimmed(led_color, ubyte<-alpha),
+        )
+        draw_queue_marks(
+            rl.Vector3(
+                x = center.x - width / 2.0 + 0.10,
+                y = center.y + height / 2.0 + 0.08,
+                z = center.z + depth / 2.0 - 0.10,
+            ),
+            motion.in_flight,
+            led_color,
+            level,
         )
     else:
         rl.draw_cube(
@@ -1688,6 +2118,33 @@ function draw_drive_cage(
             depth * 0.72,
             palette.bg,
         )
+
+
+## Up to four small blocks above a cage show the kernel's in-flight I/O count.
+function draw_queue_marks(
+    origin: rl.Vector3,
+    in_flight: ulong,
+    color: rl.Color,
+    level: float,
+) -> void:
+    var count = int<-in_flight
+    if count > 4:
+        count = 4
+    let alpha = ubyte<-int<-(80.0 + level * 150.0)
+    var index: int = 0
+    while index < count:
+        rl.draw_cube(
+            rl.Vector3(
+                x = origin.x + float<-index * 0.09,
+                y = origin.y,
+                z = origin.z,
+            ),
+            0.05,
+            0.05,
+            0.05,
+            theme.dimmed(color, alpha),
+        )
+        index += 1
 
 
 function drive_fill_color(palette: theme.Theme, percent: float) -> rl.Color:
@@ -1745,11 +2202,20 @@ function draw_chipset(
         palette.panel_alt,
         palette.border,
     )
-    let activity = theme.mix(
+    var activity = theme.mix(
         palette.proc_accent,
         palette.disk_accent,
         rate_level(snapshot.disks.read_rate + snapshot.disks.write_rate),
     )
+    let chipset_temp = snapshot.sensors.chipset_c
+    if chipset_temp > -100.0:
+        activity = theme.mix(
+            activity,
+            theme.heat(
+                palette, sensors.temperature_level(chipset_temp) * 100.0
+            ),
+            0.30,
+        )
     var fin: int = 0
     while fin < 5:
         let z = PCH_Z - 0.8 + float<-fin * 0.4
@@ -1811,24 +2277,53 @@ function draw_network(
     )
     let net = snapshot.network.selected_interface()
     var connected = false
+    var rx_pps: double = 0.0
+    var tx_pps: double = 0.0
+    var activity_errors: ulong = 0
     match net:
         Option.some as payload:
             connected = payload.value.connected
+            rx_pps = payload.value.rx_pps
+            tx_pps = payload.value.tx_pps
+            activity_errors = (
+                payload.value.rx_error_delta
+                + payload.value.tx_error_delta
+                + payload.value.rx_drop_delta
+                + payload.value.tx_drop_delta
+            )
         Option.none:
             pass
-    let blink = 0.45 + 0.55 * math.sin(clock * 8.0)
+    let rx_level = packet_level(rx_pps)
+    let tx_level = packet_level(tx_pps)
+    let rx_blink = 0.35 + 0.65 * math.abs(
+        math.sin(clock * (1.5 + double<-rx_level * 11.0))
+    )
+    let tx_blink = 0.35 + 0.65 * math.abs(
+        math.sin(clock * (1.5 + double<-tx_level * 11.0) + 1.7)
+    )
     rl.draw_sphere(
         rl.Vector3(x = 10.15, y = BOARD_TOP + 0.62, z = -7.10),
         0.065,
         if connected: theme.dimmed(
-            palette.net_down, ubyte<-int<-(90.0 + 160.0 * blink)
+            palette.net_down, ubyte<-int<-(70.0 + 185.0 * rx_blink)
         ) else: palette.dim,
     )
     rl.draw_sphere(
         rl.Vector3(x = 10.15, y = BOARD_TOP + 0.48, z = -7.10),
         0.055,
-        if connected: palette.net_up else: palette.dim,
+        if connected: theme.dimmed(
+            palette.net_up, ubyte<-int<-(70.0 + 185.0 * tx_blink)
+        ) else: palette.dim,
     )
+    if activity_errors > 0:
+        let error_blink = 0.4 + 0.6 * math.abs(math.sin(clock * 18.0))
+        rl.draw_sphere(
+            rl.Vector3(x = 10.15, y = BOARD_TOP + 0.76, z = -7.10),
+            0.045,
+            theme.dimmed(
+                palette.bad, ubyte<-int<-(90.0 + 165.0 * error_blink)
+            ),
+        )
     ## NIC and the traces are drawn here; the moving pulses are separate.
     box(
         rl.Vector3(x = 8.3, y = BOARD_TOP + 0.10, z = -6.0),
@@ -1841,7 +2336,11 @@ function draw_network(
     trace(net_path().as_span(), theme.dimmed(palette.net_accent, 105))
 
 
-function draw_power(palette: theme.Theme) -> void:
+function draw_power(
+    palette: theme.Theme,
+    snapshot: ref[sample.Snapshot],
+    clock: double,
+) -> void:
     ## 24-pin ATX, 8-pin EPS, and front-panel headers.
     box(
         rl.Vector3(x = 10.5, y = BOARD_TOP + 0.32, z = -2.0),
@@ -1923,7 +2422,34 @@ function draw_power(palette: theme.Theme) -> void:
         palette.panel_alt,
         palette.border,
     )
+    ## The audio island LED follows real snd_hda interrupt deltas.
+    let audio_delta = snapshot.irq.delta_for(irq.IrqKind.audio)
+    var audio_level: float = 0.0
+    if audio_delta > 0:
+        audio_level = activity_level(double<-audio_delta)
+    let audio_blink = 0.35 + 0.65 * math.abs(
+        math.sin(clock * (2.0 + double<-audio_level * 10.0))
+    )
+    var audio_color = theme.dimmed(palette.accent2, 80)
+    if audio_delta > 0:
+        audio_color = theme.dimmed(
+            palette.accent2, ubyte<-int<-(80.0 + 175.0 * audio_blink)
+        )
+    rl.draw_sphere(
+        rl.Vector3(x = -6.25, y = BOARD_TOP + 0.23, z = 6.9),
+        0.06,
+        audio_color,
+    )
     ## VRM heatsinks next to the socket.
+    var vrm_body = palette.panel_alt
+    var vrm_fin = theme.mix(palette.panel_alt, palette.warn, 0.16)
+    let vrm_temp = snapshot.sensors.vrm_c
+    if vrm_temp > -100.0:
+        let heat = theme.heat(
+            palette, sensors.temperature_level(vrm_temp) * 100.0
+        )
+        vrm_body = theme.mix(vrm_body, heat, 0.30)
+        vrm_fin = theme.mix(vrm_fin, heat, 0.35)
     let sink: array[rl.Vector3, 2] = (
         rl.Vector3(x = -9.0, y = BOARD_TOP + 0.24, z = -1.8),
         rl.Vector3(x = -9.0, y = BOARD_TOP + 0.24, z = 1.4),
@@ -1936,7 +2462,7 @@ function draw_power(palette: theme.Theme) -> void:
             1.2,
             0.40,
             2.0,
-            palette.panel_alt,
+            vrm_body,
             palette.border_bright,
         )
         var fin: int = 0
@@ -1947,7 +2473,7 @@ function draw_power(palette: theme.Theme) -> void:
                 0.95,
                 0.16,
                 0.18,
-                theme.mix(palette.panel_alt, palette.warn, 0.16),
+                vrm_fin,
             )
             fin += 1
         index += 1
@@ -1958,21 +2484,35 @@ function draw_fans(
     snapshot: ref[sample.Snapshot],
     clock: double,
 ) -> void:
-    ## The chipset gets a small, slow fan; the GPU fans already spin above.
+    ## The chipset gets a small fan driven by its own sensor, not the CPU.
     var temperature = snapshot.cpu.temp_c
     if temperature < -100.0:
         temperature = snapshot.cpu.total_percent
-    let speed = 1.0 + double<-clamp_float(temperature - 30.0, 0.0, 60.0) * 0.06
+    var chipset_temp = snapshot.sensors.chipset_c
+    if chipset_temp < -100.0:
+        chipset_temp = temperature
+    let chipset_speed = 1.0 + double<-clamp_float(
+        chipset_temp - 30.0, 0.0, 60.0
+    ) * 0.06
     draw_fan(
         palette,
         rl.Vector3(x = PCH_X, y = BOARD_TOP + 0.70, z = PCH_Z),
         0.62,
-        clock * speed,
+        clock * chipset_speed,
         palette.accent2,
     )
     ## A tower-style CPU fan east of the socket.  The open frame and ring keep
     ## the core heat map readable, and a short bracket ties it to the socket.
-    let cpu_speed = 1.2 + double<-clamp_float(temperature - 30.0, 0.0, 60.0) * 0.07
+    ## Real RPM is scaled for legibility; hover reports the measured value.
+    var cpu_speed: double = 0.0
+    if snapshot.sensors.fan_rpm > 0.5:
+        cpu_speed = 1.0 + double<-clamp_float(
+            snapshot.sensors.fan_rpm / 2500.0, 0.0, 1.0
+        ) * 8.0
+    else:
+        cpu_speed = 1.2 + double<-clamp_float(
+            temperature - 30.0, 0.0, 60.0
+        ) * 0.07
     draw_fan_vertical(
         palette,
         rl.Vector3(x = -0.8, y = BOARD_TOP + 0.74, z = CPU_Z),
@@ -2167,6 +2707,9 @@ function draw_pulses(palette: theme.Theme, state: ref[State]) -> void:
         if pulse.active:
             let base = pulse_color(palette, pulse.kind)
             let color = theme.mix(base, palette.text, 0.55)
+            var scale = pulse.size
+            if scale < 0.5:
+                scale = 1.0
             let point = pulse_point(pulse.kind, pulse.t)
             let spark_top = rl.Vector3(
                 x = point.x, y = point.y + 0.22, z = point.z
@@ -2174,19 +2717,21 @@ function draw_pulses(palette: theme.Theme, state: ref[State]) -> void:
             rl.draw_cylinder_ex(
                 point,
                 spark_top,
-                0.04,
-                0.008,
+                0.04 * scale,
+                0.008 * scale,
                 6,
                 theme.dimmed(color, 200),
             )
             if pulse.t > 0.02:
                 let tail = pulse_point(pulse.kind, pulse.t - 0.04)
-                rl.draw_cylinder_ex(tail, point, 0.045, 0.06, 6, color)
-            rl.draw_sphere(point, 0.15, color)
-            rl.draw_sphere(point, 0.28, theme.dimmed(base, 55))
+                rl.draw_cylinder_ex(
+                    tail, point, 0.045 * scale, 0.06 * scale, 6, color
+                )
+            rl.draw_sphere(point, 0.15 * scale, color)
+            rl.draw_sphere(point, 0.28 * scale, theme.dimmed(base, 55))
             if pulse.t > 0.05:
                 let trail = pulse_point(pulse.kind, pulse.t - 0.06)
-                rl.draw_sphere(trail, 0.07, theme.dimmed(color, 140))
+                rl.draw_sphere(trail, 0.07 * scale, theme.dimmed(color, 140))
         index += 1
     rlgl.enable_depth_test()
 
@@ -2207,6 +2752,9 @@ function pulse_color(palette: theme.Theme, kind: PulseKind) -> rl.Color:
         PulseKind.net_up: palette.net_up
         PulseKind.disk_read: palette.disk_accent
         PulseKind.disk_write: palette.mem_used
+        PulseKind.swap_out: palette.warn
+        PulseKind.swap_in: palette.good
+        PulseKind.writeback: palette.mem_used
 
 
 function pulse_point(kind: PulseKind, t: float) -> rl.Vector3:
@@ -2222,6 +2770,14 @@ function pulse_point(kind: PulseKind, t: float) -> rl.Vector3:
         var disk_point = point_on_path(disk.as_span(), disk_amount)
         disk_point.y += 0.22
         return disk_point
+    if kind == PulseKind.swap_out or kind == PulseKind.writeback:
+        var swap_point = point_on_path(swap_path().as_span(), t)
+        swap_point.y += 0.22
+        return swap_point
+    if kind == PulseKind.swap_in:
+        var swap_point = point_on_path(swap_path().as_span(), 1.0 - t)
+        swap_point.y += 0.22
+        return swap_point
     var point = point_on_path(path.as_span(), amount)
     point.y += 0.22
     return point
@@ -2250,6 +2806,18 @@ public function net_packet_path() -> array[rl.Vector3, 7]:
         rl.Vector3(x = 6.8, y = y, z = 3.05),
         rl.Vector3(x = -2.6, y = y, z = 3.05),
         rl.Vector3(x = -2.6, y = y, z = 1.9),
+    )
+
+
+## DIMM -> PCH -> M.2, for swap and writeback causality.
+public function swap_path() -> array[rl.Vector3, 5]:
+    let y = TRACE_Y
+    return array[rl.Vector3, 5](
+        rl.Vector3(x = 4.6, y = y, z = 2.4),
+        rl.Vector3(x = 4.6, y = y, z = LANE_DMI_S),
+        rl.Vector3(x = 2.8, y = y, z = LANE_DMI_S),
+        rl.Vector3(x = 2.8, y = y, z = -4.95),
+        rl.Vector3(x = 2.45, y = y, z = -4.95),
     )
 
 
@@ -2336,10 +2904,36 @@ function draw_labels(
         rl.Vector3(x = 0.0, y = 1.35, z = 7.15),
         palette.net_accent,
     )
+    if snapshot.wireless.present:
+        label(
+            camera,
+            bounds,
+            "WIFI",
+            rl.Vector3(x = WIFI_X, y = 1.35, z = WIFI_Z - 0.2),
+            palette.net_accent,
+        )
+    var lan_buffer: str_buffer[24]
+    lan_buffer.assign("LAN")
+    match snapshot.network.selected_interface():
+        Option.some as payload:
+            if payload.value.name.as_str().starts_with("wl"):
+                lan_buffer.assign("WLAN")
+            let speed = payload.value.link_speed_mbps
+            if speed >= 1000:
+                if speed % 1000 == 0:
+                    lan_buffer.append_format(f" #{speed / 1000}G")
+                else:
+                    lan_buffer.append_format(
+                        f" #{speed / 1000}.#{(speed % 1000) / 100}G"
+                    )
+            else if speed > 0:
+                lan_buffer.append_format(f" #{speed}M")
+        Option.none:
+            pass
     label(
         camera,
         bounds,
-        "LAN",
+        lan_buffer.as_str(),
         rl.Vector3(x = 9.4, y = 1.55, z = -7.3),
         palette.net_accent,
     )
@@ -2607,6 +3201,89 @@ function format_drive_summary[N](
     sink.append_format(f" · #{percent:.0}%")
 
 
+## Second storage line: aggregate IOPS, queue depth, and the worst await.
+function format_drive_activity[N](
+    sink: ref[str_buffer[N]],
+    disks: ref[disk.DiskState],
+    kind: disk.DriveKind,
+) -> bool:
+    var count: int = 0
+    var read_iops: double = 0.0
+    var write_iops: double = 0.0
+    var queue: ulong = 0
+    var await_ms: float = 0.0
+    var index: ptr_uint = 0
+    while index < disks.drives.len():
+        match disks.drives.at(index):
+            Option.some as payload:
+                if payload.value.kind == kind:
+                    let motion = disks.activity_for(
+                        payload.value.name.as_str()
+                    )
+                    if motion.valid:
+                        count += 1
+                        read_iops += motion.read_iops
+                        write_iops += motion.write_iops
+                        queue += motion.in_flight
+                        if motion.await_ms > await_ms:
+                            await_ms = motion.await_ms
+            Option.none:
+                pass
+        index += 1
+    if count == 0:
+        return false
+    sink.assign_format(
+        f"#{read_iops:.0}/#{write_iops:.0} IOPS · q#{queue} · #{await_ms:.1} ms"
+    )
+    return true
+
+
+struct NvmeLinkInfo:
+    gen: int
+    width: int
+
+
+function nvme_link_info(snapshot: ref[sample.Snapshot]) -> NvmeLinkInfo:
+    var result = NvmeLinkInfo(gen = 0, width = 0)
+    var index: ptr_uint = 0
+    while index < snapshot.disks.drives.len():
+        match snapshot.disks.drives.at(index):
+            Option.some as payload:
+                if payload.value.kind == disk.DriveKind.nvme:
+                    let gen = snapshot.sensors.nvme_gen_for(
+                        payload.value.name.as_str()
+                    )
+                    let width = snapshot.sensors.nvme_width_for(
+                        payload.value.name.as_str()
+                    )
+                    if gen > result.gen:
+                        result.gen = gen
+                    if width > result.width:
+                        result.width = width
+            Option.none:
+                pass
+        index += 1
+    return result
+
+
+function hottest_nvme(snapshot: ref[sample.Snapshot]) -> float:
+    var result: float = -1000.0
+    var index: ptr_uint = 0
+    while index < snapshot.disks.drives.len():
+        match snapshot.disks.drives.at(index):
+            Option.some as payload:
+                if payload.value.kind == disk.DriveKind.nvme:
+                    let value = snapshot.sensors.nvme_temp(
+                        payload.value.name.as_str()
+                    )
+                    if value > result:
+                        result = value
+            Option.none:
+                pass
+        index += 1
+    return result
+
+
 function draw_tooltip(
     palette: theme.Theme,
     bounds: rl.Rectangle,
@@ -2615,11 +3292,28 @@ function draw_tooltip(
 ) -> void:
     let mouse = rl.get_mouse_position()
     var panel_height: float = 58.0
+    var panel_width: float = 300.0
     if index == 2 and snapshot.gpu.valid:
         panel_height = 74.0
-    else if index == 1 and snapshot.memory.inventory.known:
+    else if index == 1:
+        panel_height = 90.0
+        panel_width = 340.0
+    else if index == 3 and (
+        snapshot.sensors.chipset_c > -100.0
+        or snapshot.sensors.vrm_c > -100.0
+        or snapshot.sensors.fan_rpm > 0.0
+    ):
         panel_height = 74.0
-    var panel = layout.rect(mouse.x + 18.0, mouse.y + 18.0, 300.0, panel_height)
+    else if index == 0 and (
+        snapshot.sensors.hottest_core() > -100.0
+        or snapshot.sensors.fan_rpm > 0.0
+    ):
+        panel_height = 74.0
+    else if index == 4 or index == 5 or index == 6 or index >= 7:
+        panel_height = 74.0
+    var panel = layout.rect(
+        mouse.x + 18.0, mouse.y + 18.0, panel_width, panel_height
+    )
     if panel.x + panel.width > bounds.x + bounds.width - 12.0:
         panel.x = mouse.x - panel.width - 18.0
     if panel.y + panel.height > bounds.y + bounds.height - 12.0:
@@ -2633,21 +3327,40 @@ function draw_tooltip(
     ## arm-local `str_buffer` would be stale by the time the tooltip is drawn.
     var detail_buffer: str_buffer[160]
     var detail2_buffer: str_buffer[160]
+    var detail3_buffer: str_buffer[160]
     detail_buffer.assign("")
     detail2_buffer.assign("")
+    detail3_buffer.assign("")
     match index:
         0:
             title = "CPU"
             var percent: str_buffer[24]
             format.format_percent(ref_of(percent), snapshot.cpu.total_percent, 1)
+            var cpu_temp = snapshot.sensors.hottest_package()
+            if cpu_temp < -100.0:
+                cpu_temp = snapshot.cpu.temp_c
             var temperature: str_buffer[24]
-            format.format_temperature(ref_of(temperature), snapshot.cpu.temp_c)
+            format.format_temperature(ref_of(temperature), cpu_temp)
             detail_buffer.assign_format(
                 f"#{snapshot.cpu.core_count} cores"
             )
             detail_buffer.append_format(
                 f" · #{percent.as_str()} · #{temperature.as_str()}"
             )
+            if snapshot.sensors.fan_rpm > 0.0:
+                detail2_buffer.assign_format(
+                    f"fan #{snapshot.sensors.fan_rpm:.0} RPM"
+                )
+            let hottest = snapshot.sensors.hottest_core()
+            if hottest > -100.0:
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign_format(
+                        f"core max #{hottest:.0}°C"
+                    )
+                else:
+                    detail2_buffer.append_format(
+                        f" · core max #{hottest:.0}°C"
+                    )
         1:
             title = "DDR4"
             var used: str_buffer[24]
@@ -2664,7 +3377,7 @@ function draw_tooltip(
                 let inventory = snapshot.memory.inventory
                 let populated = inventory.populated_count()
                 detail2_buffer.assign_format(
-                    f"#{inventory.slots} slots · #{populated} populated"
+                    f"#{populated}/#{inventory.slots} slots"
                 )
                 var kind: str = ""
                 var speed: int = 0
@@ -2686,17 +3399,43 @@ function draw_tooltip(
                             pass
                     dimm_index += 1
                 if uniform and module_size > 0:
-                    var module_buffer: str_buffer[24]
-                    format.format_bytes(
-                        ref_of(module_buffer), module_size
-                    )
+                    let module_gib: ulong = module_size / (1024 * 1024 * 1024)
                     detail2_buffer.append_format(
-                        f" · #{populated} × #{module_buffer.as_str()}"
+                        f" · #{populated}×#{module_gib} GiB"
                     )
                 if kind.len > 0:
                     detail2_buffer.append_format(f" · #{kind}")
                     if speed > 0:
                         detail2_buffer.append_format(f"-#{speed}")
+            let dimm_low = snapshot.sensors.dimm_min()
+            let dimm_high = snapshot.sensors.dimm_max()
+            if dimm_high > -100.0:
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign_format(
+                        f"DIMM #{dimm_low:.0}-#{dimm_high:.0}°C"
+                    )
+                else:
+                    detail2_buffer.append_format(
+                        f" · #{dimm_low:.0}-#{dimm_high:.0}°C"
+                    )
+            var swap_in: str_buffer[24]
+            var swap_out: str_buffer[24]
+            format.format_rate(
+                ref_of(swap_in), snapshot.memory.swap_in_rate
+            )
+            format.format_rate(
+                ref_of(swap_out), snapshot.memory.swap_out_rate
+            )
+            let dirty_mib: ulong = snapshot.memory.dirty / (1024 * 1024)
+            detail3_buffer.assign_format(
+                f"swap ↓#{swap_in.as_str()} ↑#{swap_out.as_str()}"
+            )
+            detail3_buffer.append_format(
+                f" · dirty #{dirty_mib} MiB"
+            )
+            detail3_buffer.append_format(
+                f" · scan #{snapshot.memory.reclaim_rate:.0}/s"
+            )
         2:
             title = "GPU"
             if snapshot.gpu.valid:
@@ -2713,23 +3452,30 @@ function draw_tooltip(
                     )
                 detail_buffer.append_format(f" · #{temperature.as_str()}")
                 if snapshot.gpu.sm_clock_mhz > 0:
-                    detail_buffer.append_format(
-                        f" · #{snapshot.gpu.sm_clock_mhz} MHz"
-                    )
-
-                var has_value = false
-                if snapshot.gpu.power_w >= 0.0:
-                    if snapshot.gpu.power_limit_w > 0.0:
-                        detail2_buffer.assign_format(
-                            f"#{snapshot.gpu.power_w:.0}/"
+                    if snapshot.gpu.clock_graphics_max_mhz > 0:
+                        detail_buffer.append_format(
+                            f" · #{snapshot.gpu.sm_clock_mhz}/"
                         )
+                        detail_buffer.append_format(
+                            f"#{snapshot.gpu.clock_graphics_max_mhz} MHz"
+                        )
+                    else:
+                        detail_buffer.append_format(
+                            f" · #{snapshot.gpu.sm_clock_mhz} MHz"
+                        )
+
+                var power_w = snapshot.gpu.power_w
+                if snapshot.gpu.power_instant_w >= 0.0:
+                    power_w = snapshot.gpu.power_instant_w
+                var has_value = false
+                if power_w >= 0.0:
+                    if snapshot.gpu.power_limit_w > 0.0:
+                        detail2_buffer.assign_format(f"#{power_w:.0}/")
                         detail2_buffer.append_format(
                             f"#{snapshot.gpu.power_limit_w:.0} W"
                         )
                     else:
-                        detail2_buffer.assign_format(
-                            f"#{snapshot.gpu.power_w:.0} W"
-                        )
+                        detail2_buffer.assign_format(f"#{power_w:.0} W")
                     has_value = true
                 if snapshot.gpu.fan_percent >= 0.0:
                     if has_value:
@@ -2738,19 +3484,40 @@ function draw_tooltip(
                         f"fan #{snapshot.gpu.fan_percent:.0}%"
                     )
                     has_value = true
-                if snapshot.gpu.encoder >= 0.0:
+                if snapshot.gpu.encoder > 0.5:
                     if has_value:
                         detail2_buffer.append_format(" · ")
                     detail2_buffer.append_format(
                         f"enc #{snapshot.gpu.encoder:.0}%"
                     )
                     has_value = true
-                if snapshot.gpu.decoder >= 0.0:
+                if snapshot.gpu.decoder > 0.5:
                     if has_value:
                         detail2_buffer.append_format(" · ")
                     detail2_buffer.append_format(
                         f"dec #{snapshot.gpu.decoder:.0}%"
                     )
+                    has_value = true
+                if snapshot.gpu.pcie_width > 0:
+                    if has_value:
+                        detail2_buffer.append_format(" · ")
+                    detail2_buffer.append_format(
+                        f"x#{snapshot.gpu.pcie_width}"
+                    )
+                    if snapshot.gpu.pcie_gen > 0:
+                        detail2_buffer.append_format(
+                            f" g#{snapshot.gpu.pcie_gen}"
+                        )
+                    has_value = true
+                if snapshot.gpu.pstate > 0:
+                    if has_value:
+                        detail2_buffer.append_format(" · ")
+                    detail2_buffer.append_format(f"P#{snapshot.gpu.pstate}")
+                    has_value = true
+                if snapshot.gpu.throttled():
+                    if has_value:
+                        detail2_buffer.append_format(" · ")
+                    detail2_buffer.append_format("THROTTLE")
                 if detail2_buffer.len() == 0:
                     detail2_buffer.assign(
                         "aggregate SM activity, schematic layout"
@@ -2759,9 +3526,39 @@ function draw_tooltip(
                 detail_buffer.assign("PCIe x16 slot")
         3:
             title = "CHIPSET"
-            detail_buffer.assign_format(
-                f"R #{snapshot.disks.read_rate:.0} B/s · W #{snapshot.disks.write_rate:.0} B/s"
+            var chip_read: str_buffer[24]
+            var chip_write: str_buffer[24]
+            format.format_rate(
+                ref_of(chip_read), snapshot.disks.read_rate
             )
+            format.format_rate(
+                ref_of(chip_write), snapshot.disks.write_rate
+            )
+            detail_buffer.assign_format(
+                f"R #{chip_read.as_str()} · W #{chip_write.as_str()}"
+            )
+            let chipset_temp = snapshot.sensors.chipset_c
+            let vrm_temp = snapshot.sensors.vrm_c
+            if chipset_temp > -100.0:
+                detail2_buffer.assign_format(
+                    f"chipset #{chipset_temp:.0}°C"
+                )
+            if vrm_temp > -100.0:
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign_format(f"VRM #{vrm_temp:.0}°C")
+                else:
+                    detail2_buffer.append_format(
+                        f" · VRM #{vrm_temp:.0}°C"
+                    )
+            if snapshot.sensors.fan_rpm > 0.0:
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign_format(
+                        f"fan #{snapshot.sensors.fan_rpm:.0} RPM"
+                    )
+                else:
+                    detail2_buffer.append_format(
+                        f" · fan #{snapshot.sensors.fan_rpm:.0} RPM"
+                    )
         4:
             title = "M.2 NVMe"
             format_drive_summary(
@@ -2769,19 +3566,56 @@ function draw_tooltip(
                 ref_of(snapshot.disks),
                 disk.DriveKind.nvme,
             )
+            let _ = format_drive_activity(
+                ref_of(detail2_buffer),
+                ref_of(snapshot.disks),
+                disk.DriveKind.nvme,
+            )
+            let nvme_temp = hottest_nvme(snapshot)
+            if nvme_temp > -100.0:
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign_format(f"#{nvme_temp:.0}°C")
+                else:
+                    detail2_buffer.append_format(
+                        f" · #{nvme_temp:.0}°C"
+                    )
+            let nvme_link = nvme_link_info(snapshot)
+            if nvme_link.width > 0:
+                if detail2_buffer.len() == 0:
+                    detail2_buffer.assign_format(f"x#{nvme_link.width}")
+                else:
+                    detail2_buffer.append_format(
+                        f" · x#{nvme_link.width}"
+                    )
+                if nvme_link.gen > 0:
+                    detail2_buffer.append_format(f" g#{nvme_link.gen}")
         5:
             title = "LAN"
             match snapshot.network.selected_interface():
                 Option.some as payload:
+                    var rx_rate: str_buffer[24]
+                    var tx_rate: str_buffer[24]
+                    format.format_rate(ref_of(rx_rate), payload.value.rx_rate)
+                    format.format_rate(ref_of(tx_rate), payload.value.tx_rate)
                     detail_buffer.assign_format(
                         f"#{payload.value.name.as_str()}"
                     )
                     detail_buffer.append_format(
-                        f" · ↓#{payload.value.rx_rate:.0}"
+                        f" · ↓#{rx_rate.as_str()} · ↑#{tx_rate.as_str()}"
                     )
-                    detail_buffer.append_format(
-                        f" · ↑#{payload.value.tx_rate:.0}"
+                    if payload.value.link_speed_mbps > 0:
+                        detail2_buffer.assign_format(
+                            f"#{payload.value.link_speed_mbps} Mb/s"
+                        )
+                    else:
+                        detail2_buffer.assign("")
+                    detail2_buffer.append_format(
+                        f" · #{payload.value.rx_pps:.0}/#{payload.value.tx_pps:.0} pps"
                     )
+                    if payload.value.rx_dropped + payload.value.tx_dropped > 0:
+                        detail2_buffer.append_format(
+                            f" · drops #{payload.value.rx_dropped}/#{payload.value.tx_dropped}"
+                        )
                 Option.none:
                     detail_buffer.assign("no active interface")
         6:
@@ -2791,13 +3625,40 @@ function draw_tooltip(
                 ref_of(snapshot.disks),
                 disk.DriveKind.sata,
             )
-        _:
+            let _ = format_drive_activity(
+                ref_of(detail2_buffer),
+                ref_of(snapshot.disks),
+                disk.DriveKind.sata,
+            )
+        7:
             title = "USB"
             format_drive_summary(
                 ref_of(detail_buffer),
                 ref_of(snapshot.disks),
                 disk.DriveKind.usb,
             )
+            let _ = format_drive_activity(
+                ref_of(detail2_buffer),
+                ref_of(snapshot.disks),
+                disk.DriveKind.usb,
+            )
+        _:
+            title = "WIFI"
+            if snapshot.wireless.present:
+                detail_buffer.assign_format(
+                    f"#{snapshot.wireless.name.as_str()}"
+                )
+                detail_buffer.append_format(
+                    f" · #{snapshot.wireless.level_dbm} dBm"
+                )
+                detail_buffer.append_format(
+                    f" · quality #{snapshot.wireless.quality}"
+                )
+                let wifi_irq = snapshot.irq.delta_for(irq.IrqKind.wifi)
+                if wifi_irq > 0:
+                    detail2_buffer.assign_format(f"iwlwifi #{wifi_irq}/s")
+            else:
+                detail_buffer.assign("no wireless interface")
     if index == 2 and snapshot.gpu.valid:
         draw.text_fitted(
             font.TextSize.sm,
@@ -2832,9 +3693,22 @@ function draw_tooltip(
             panel.width - 24.0,
             palette.dim,
         )
+    if detail3_buffer.len() > 0:
+        draw.text_fitted(
+            font.TextSize.xs,
+            detail3_buffer.as_str(),
+            panel.x + 12.0,
+            panel.y + 59.0,
+            panel.width - 24.0,
+            palette.dim,
+        )
 
 
-function hover_at(camera: rl.Camera3D, bounds: rl.Rectangle) -> Hover:
+function hover_at(
+    camera: rl.Camera3D,
+    bounds: rl.Rectangle,
+    snapshot: ref[sample.Snapshot],
+) -> Hover:
     let mouse = rl.get_mouse_position()
     if not in_rect(bounds, mouse):
         return Hover(index = -1, box = rl.BoundingBox(
@@ -2849,7 +3723,10 @@ function hover_at(camera: rl.Camera3D, bounds: rl.Rectangle) -> Hover:
         max = rl.Vector3(x = 0.0, y = 0.0, z = 0.0),
     )
     var index = 0
-    while index < 8:
+    while index < 9:
+        if index == 8 and not snapshot.wireless.present:
+            index += 1
+            continue
         let candidate = component_box(index)
         let hit = rl.get_ray_collision_box(ray, candidate)
         if hit.hit and (best < 0 or hit.distance < best_distance):
@@ -2890,9 +3767,13 @@ function component_box(index: int) -> rl.BoundingBox:
             min = rl.Vector3(x = 9.2, y = 0.45, z = 4.2),
             max = rl.Vector3(x = 10.3, y = 1.45, z = 6.7),
         )
-        _: rl.BoundingBox(
+        7: rl.BoundingBox(
             min = rl.Vector3(x = -2.3, y = 0.45, z = 6.55),
             max = rl.Vector3(x = 2.3, y = 1.0, z = 7.5),
+        )
+        _: rl.BoundingBox(
+            min = rl.Vector3(x = 4.1, y = 0.45, z = -7.4),
+            max = rl.Vector3(x = 6.5, y = 1.8, z = -6.0),
         )
 
 

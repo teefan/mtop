@@ -64,6 +64,51 @@ public struct DeviceIo:
     name: string.String
     read_bytes: ulong
     write_bytes: ulong
+    read_ops: ulong
+    write_ops: ulong
+    in_flight: ulong
+    io_ticks_ms: ulong
+    weighted_ms: ulong
+    read_rate: double
+    write_rate: double
+    read_iops: double
+    write_iops: double
+    busy_percent: float
+    await_ms: float
+    previous_read_bytes: ulong
+    previous_write_bytes: ulong
+    previous_read_ops: ulong
+    previous_write_ops: ulong
+    previous_io_ticks: ulong
+    previous_weighted: ulong
+    has_history: bool
+
+## Read-only activity for one block device.  The board asks for this by name;
+## no owned strings and no storage internals escape.  `valid` is false when the
+## device has no runtime counters yet (for example the first sample).
+public struct DeviceActivity:
+    read_rate: double
+    write_rate: double
+    read_iops: double
+    write_iops: double
+    in_flight: ulong
+    busy_percent: float
+    await_ms: float
+    valid: bool
+
+
+extending DeviceActivity:
+    public static function empty() -> DeviceActivity:
+        return DeviceActivity(
+            read_rate = 0.0,
+            write_rate = 0.0,
+            read_iops = 0.0,
+            write_iops = 0.0,
+            in_flight = 0,
+            busy_percent = 0.0,
+            await_ms = 0.0,
+            valid = false,
+        )
 
 public struct DriveIdentity:
     name: string.String
@@ -79,6 +124,8 @@ public struct DiskState:
     write_history: history.History
     read_rate: double
     write_rate: double
+    read_iops: double
+    write_iops: double
     scan_countdown: int
     drives_dirty: bool
 
@@ -94,6 +141,8 @@ extending DiskState:
             write_history = history.History.create(),
             read_rate = 0.0,
             write_rate = 0.0,
+            read_iops = 0.0,
+            write_iops = 0.0,
             scan_countdown = 0,
             drives_dirty = true,
         )
@@ -165,11 +214,12 @@ extending DiskState:
             this.scan_countdown = RESCAN_SAMPLES
         this.scan_countdown -= 1
 
-        this.consume_diskstats()
+        this.consume_diskstats(elapsed)
         this.update_mounts(elapsed)
         if this.drives_dirty:
             this.rebuild_drives()
             this.drives_dirty = false
+        this.update_device_totals()
         this.read_history.push(float<-this.read_rate)
         this.write_history.push(float<-this.write_rate)
 
@@ -259,54 +309,180 @@ extending DiskState:
 
     ## Read `/proc/diskstats` once and keep the new counters for next time.
     ## Mounted devices are resolved during `update_mounts`.
-    editable function consume_diskstats() -> void:
+    editable function consume_diskstats(elapsed: double) -> void:
         match io.read_text("/proc/diskstats"):
             Option.none:
                 return
             Option.some as payload:
                 var page = payload.value
                 defer: page.release()
-                ## Ownership moves into `this.devices`; the linter cannot see it.
-                var next = vec.Vec[DeviceIo].create()  # lint: ignore
-                var lines = parse.Lines.create(page.as_str())
-                while true:
-                    match lines.next():
-                        Option.none:
-                            break
-                        Option.some as line:
-                            this.consume_disk_line(line.value, ref_of(next))
-                this.release_devices()
-                this.devices = next
+                this.consume_diskstats_text(page.as_str(), elapsed)
 
-    editable function consume_disk_line(
-        line: str,
-        new_devices: ref[vec.Vec[DeviceIo]],
+    ## Same parser over a caller-supplied page.  The tests drive this with
+    ## synthetic counters so they do not depend on the host's disks.
+    public editable function consume_diskstats_text(
+        text: str,
+        elapsed: double,
     ) -> void:
+        ## Ownership moves into `this.devices`; the linter cannot see it.
+        var next = vec.Vec[DeviceIo].create()  # lint: ignore
+        var lines = parse.Lines.create(text)
+        while true:
+            match lines.next():
+                Option.none:
+                    break
+                Option.some as line:
+                    match this.parse_diskstat_line(line.value):
+                        Option.some as parsed:
+                            var device = parsed.value
+                            this.measure_device(ref_of(device), elapsed)
+                            next.push(device)
+                        Option.none:
+                            pass
+        this.release_devices()
+        this.devices = next
+
+    ## `/proc/diskstats` after the device name: reads completed, reads merged,
+    ## sectors read, ms reading, writes completed, writes merged, sectors
+    ## written, ms writing, I/Os in flight, ms doing I/O, weighted ms.
+    public function parse_diskstat_line(line: str) -> Option[DeviceIo]:
         var words = parse.Words.create(line)
         let _ = words.next()
         let _ = words.next()
         match words.next():
             Option.none:
-                return
+                return Option[DeviceIo].none
             Option.some as name_token:
-                var read_sectors: ulong = 0
-                var write_sectors: ulong = 0
+                var values = zero[array[ulong, 11]]
                 var field: int = 0
-                while field < 7:
+                while field < 11:
                     match words.next():
                         Option.some as token:
-                            if field == 2:
-                                read_sectors = parse.parse_ulong(token.value)
-                            else if field == 6:
-                                write_sectors = parse.parse_ulong(token.value)
+                            values[field] = parse.parse_ulong(token.value)
                         Option.none:
                             break
                     field += 1
-                new_devices.push(DeviceIo(
+                return Option[DeviceIo].some(value = DeviceIo(
                     name = string.String.from_str(name_token.value),
-                    read_bytes = read_sectors * 512,
-                    write_bytes = write_sectors * 512,
+                    read_bytes = values[2] * 512,
+                    write_bytes = values[6] * 512,
+                    read_ops = values[0],
+                    write_ops = values[4],
+                    in_flight = values[8],
+                    io_ticks_ms = values[9],
+                    weighted_ms = values[10],
+                    read_rate = 0.0,
+                    write_rate = 0.0,
+                    read_iops = 0.0,
+                    write_iops = 0.0,
+                    busy_percent = 0.0,
+                    await_ms = 0.0,
+                    previous_read_bytes = 0,
+                    previous_write_bytes = 0,
+                    previous_read_ops = 0,
+                    previous_write_ops = 0,
+                    previous_io_ticks = 0,
+                    previous_weighted = 0,
+                    has_history = false,
                 ))
+
+    ## Compare the new raw counters with the previous sample.  A reset counter
+    ## is treated as zero traffic rather than a wrap-sized spike.
+    editable function measure_device(
+        device: ref[DeviceIo],
+        elapsed: double,
+    ) -> void:
+        var index: ptr_uint = 0
+        while index < this.devices.len():
+            match this.devices.at(index):
+                Option.some as payload:
+                    let previous = payload.value
+                    if previous.name.as_str().equal(device.name.as_str()):
+                        device.previous_read_bytes = previous.read_bytes
+                        device.previous_write_bytes = previous.write_bytes
+                        device.previous_read_ops = previous.read_ops
+                        device.previous_write_ops = previous.write_ops
+                        device.previous_io_ticks = previous.io_ticks_ms
+                        device.previous_weighted = previous.weighted_ms
+                        device.has_history = true
+                        break
+                Option.none:
+                    pass
+            index += 1
+
+        if not device.has_history:
+            device.previous_read_bytes = device.read_bytes
+            device.previous_write_bytes = device.write_bytes
+            device.previous_read_ops = device.read_ops
+            device.previous_write_ops = device.write_ops
+            device.previous_io_ticks = device.io_ticks_ms
+            device.previous_weighted = device.weighted_ms
+            return
+
+        let read_delta = counter_delta(device.read_bytes, device.previous_read_bytes)
+        let write_delta = counter_delta(
+            device.write_bytes, device.previous_write_bytes
+        )
+        let read_ops = counter_delta(device.read_ops, device.previous_read_ops)
+        let write_ops = counter_delta(device.write_ops, device.previous_write_ops)
+        let io_delta = counter_delta(device.io_ticks_ms, device.previous_io_ticks)
+        let weighted_delta = counter_delta(
+            device.weighted_ms, device.previous_weighted
+        )
+        device.read_rate = double<-read_delta / elapsed
+        device.write_rate = double<-write_delta / elapsed
+        device.read_iops = double<-read_ops / elapsed
+        device.write_iops = double<-write_ops / elapsed
+        device.busy_percent = float<-(
+            double<-io_delta * 100.0 / (elapsed * 1000.0)
+        )
+        if device.busy_percent > 100.0:
+            device.busy_percent = 100.0
+        let completed = read_ops + write_ops
+        if completed > 0:
+            device.await_ms = float<-(
+                double<-weighted_delta / double<-completed
+            )
+        else:
+            device.await_ms = 0.0
+
+    ## Sum mounted physical drives once for the aggregate packet stream.
+    editable function update_device_totals() -> void:
+        this.read_iops = 0.0
+        this.write_iops = 0.0
+        var index: ptr_uint = 0
+        while index < this.drives.len():
+            match this.drives.at(index):
+                Option.some as payload:
+                    let activity = this.activity_for(payload.value.name.as_str())
+                    if activity.valid:
+                        this.read_iops += activity.read_iops
+                        this.write_iops += activity.write_iops
+                Option.none:
+                    pass
+            index += 1
+
+    public function activity_for(name: str) -> DeviceActivity:
+        var index: ptr_uint = 0
+        while index < this.devices.len():
+            match this.devices.at(index):
+                Option.some as payload:
+                    let device = payload.value
+                    if device.name.as_str().equal(name):
+                        return DeviceActivity(
+                            read_rate = device.read_rate,
+                            write_rate = device.write_rate,
+                            read_iops = device.read_iops,
+                            write_iops = device.write_iops,
+                            in_flight = device.in_flight,
+                            busy_percent = device.busy_percent,
+                            await_ms = device.await_ms,
+                            valid = device.has_history,
+                        )
+                Option.none:
+                    pass
+            index += 1
+        return DeviceActivity.empty()
 
     editable function update_mounts(elapsed: double) -> void:
         this.read_rate = 0.0
@@ -665,6 +841,14 @@ public function is_virtual_device(name: str) -> bool:
     if name.starts_with("ram") or name.starts_with("sr"):
         return true
     return name.starts_with("fd")
+
+
+## Counters are monotonic in normal operation.  A reset (for example a
+## reattached USB drive) is zero traffic, not a wrap-sized spike.
+function counter_delta(current: ulong, previous: ulong) -> ulong:
+    if current < previous:
+        return 0
+    return current - previous
 
 
 ## Real filesystems only.  A monitor should show the disks a user can fill, not

@@ -17,13 +17,37 @@ public struct NetIface:
     connected: bool
     rx_bytes: ulong
     tx_bytes: ulong
+    rx_packets: ulong
+    tx_packets: ulong
+    rx_errors: ulong
+    tx_errors: ulong
+    rx_dropped: ulong
+    tx_dropped: ulong
     previous_rx: ulong
     previous_tx: ulong
     rx_rate: double
     tx_rate: double
+    rx_pps: double
+    tx_pps: double
+    rx_error_delta: ulong
+    tx_error_delta: ulong
+    rx_drop_delta: ulong
+    tx_drop_delta: ulong
     rx_session: ulong
     tx_session: ulong
+    link_speed_mbps: int
     seen: bool
+
+
+struct InterfaceSample:
+    rx_bytes: ulong
+    tx_bytes: ulong
+    rx_packets: ulong
+    tx_packets: ulong
+    rx_errors: ulong
+    tx_errors: ulong
+    rx_dropped: ulong
+    tx_dropped: ulong
 
 public struct NetState:
     interfaces: vec.Vec[NetIface]
@@ -102,24 +126,54 @@ extending NetState:
                             var field: int = 0
                             var rx: ulong = 0
                             var tx: ulong = 0
+                            var rx_packets: ulong = 0
+                            var tx_packets: ulong = 0
+                            var rx_errors: ulong = 0
+                            var tx_errors: ulong = 0
+                            var rx_dropped: ulong = 0
+                            var tx_dropped: ulong = 0
                             while field < 16:
                                 match rate_words.next():
                                     Option.some as token:
                                         if field == 0:
                                             rx = parse.parse_ulong(token.value)
+                                        else if field == 1:
+                                            rx_packets = parse.parse_ulong(token.value)
+                                        else if field == 2:
+                                            rx_errors = parse.parse_ulong(token.value)
+                                        else if field == 3:
+                                            rx_dropped = parse.parse_ulong(token.value)
                                         else if field == 8:
                                             tx = parse.parse_ulong(token.value)
+                                        else if field == 9:
+                                            tx_packets = parse.parse_ulong(token.value)
+                                        else if field == 10:
+                                            tx_errors = parse.parse_ulong(token.value)
+                                        else if field == 11:
+                                            tx_dropped = parse.parse_ulong(token.value)
                                     Option.none:
                                         break
                                 field += 1
-                            this.update_interface(raw_name, rx, tx, elapsed)
+                            this.update_interface(
+                                raw_name,
+                                InterfaceSample(
+                                    rx_bytes = rx,
+                                    tx_bytes = tx,
+                                    rx_packets = rx_packets,
+                                    tx_packets = tx_packets,
+                                    rx_errors = rx_errors,
+                                    tx_errors = tx_errors,
+                                    rx_dropped = rx_dropped,
+                                    tx_dropped = tx_dropped,
+                                ),
+                                elapsed,
+                            )
 
         this.remove_missing()
 
     editable function update_interface(
         name: str,
-        rx: ulong,
-        tx: ulong,
+        sample: InterfaceSample,
         elapsed: double,
     ) -> void:
         var index: ptr_uint = 0
@@ -131,23 +185,48 @@ extending NetState:
                         if updated.seen:
                             return
                         updated.seen = true
-                        if updated.previous_rx <= rx:
-                            let delta_rx = rx - updated.previous_rx
-                            updated.rx_rate = delta_rx / elapsed
-                            updated.rx_session += delta_rx
-                        else:
-                            updated.rx_rate = 0.0
-                        if updated.previous_tx <= tx:
-                            let delta_tx = tx - updated.previous_tx
-                            updated.tx_rate = delta_tx / elapsed
-                            updated.tx_session += delta_tx
-                        else:
-                            updated.tx_rate = 0.0
-                        updated.previous_rx = rx
-                        updated.previous_tx = tx
-                        updated.rx_bytes = rx
-                        updated.tx_bytes = tx
+                        let rx_delta = counter_delta(
+                            sample.rx_bytes, updated.previous_rx
+                        )
+                        let tx_delta = counter_delta(
+                            sample.tx_bytes, updated.previous_tx
+                        )
+                        let rx_packet_delta = counter_delta(
+                            sample.rx_packets, updated.rx_packets
+                        )
+                        let tx_packet_delta = counter_delta(
+                            sample.tx_packets, updated.tx_packets
+                        )
+                        updated.rx_rate = double<-rx_delta / elapsed
+                        updated.tx_rate = double<-tx_delta / elapsed
+                        updated.rx_pps = double<-rx_packet_delta / elapsed
+                        updated.tx_pps = double<-tx_packet_delta / elapsed
+                        updated.rx_session += rx_delta
+                        updated.tx_session += tx_delta
+                        updated.rx_error_delta = counter_delta(
+                            sample.rx_errors, updated.rx_errors
+                        )
+                        updated.tx_error_delta = counter_delta(
+                            sample.tx_errors, updated.tx_errors
+                        )
+                        updated.rx_drop_delta = counter_delta(
+                            sample.rx_dropped, updated.rx_dropped
+                        )
+                        updated.tx_drop_delta = counter_delta(
+                            sample.tx_dropped, updated.tx_dropped
+                        )
+                        updated.previous_rx = sample.rx_bytes
+                        updated.previous_tx = sample.tx_bytes
+                        updated.rx_bytes = sample.rx_bytes
+                        updated.tx_bytes = sample.tx_bytes
+                        updated.rx_packets = sample.rx_packets
+                        updated.tx_packets = sample.tx_packets
+                        updated.rx_errors = sample.rx_errors
+                        updated.tx_errors = sample.tx_errors
+                        updated.rx_dropped = sample.rx_dropped
+                        updated.tx_dropped = sample.tx_dropped
                         updated.connected = read_operstate(name)
+                        updated.link_speed_mbps = read_link_speed(name)
                         let pointer = this.interfaces.get(index) else:
                             return
                         unsafe:
@@ -161,14 +240,27 @@ extending NetState:
             name = string.String.from_str(name),
             ipv4 = string.String.create(),
             connected = read_operstate(name),
-            rx_bytes = rx,
-            tx_bytes = tx,
-            previous_rx = rx,
-            previous_tx = tx,
+            rx_bytes = sample.rx_bytes,
+            tx_bytes = sample.tx_bytes,
+            rx_packets = sample.rx_packets,
+            tx_packets = sample.tx_packets,
+            rx_errors = sample.rx_errors,
+            tx_errors = sample.tx_errors,
+            rx_dropped = sample.rx_dropped,
+            tx_dropped = sample.tx_dropped,
+            previous_rx = sample.rx_bytes,
+            previous_tx = sample.tx_bytes,
             rx_rate = 0.0,
             tx_rate = 0.0,
+            rx_pps = 0.0,
+            tx_pps = 0.0,
+            rx_error_delta = 0,
+            tx_error_delta = 0,
+            rx_drop_delta = 0,
+            tx_drop_delta = 0,
             rx_session = 0,
             tx_session = 0,
+            link_speed_mbps = read_link_speed(name),
             seen = true,
         )
         this.interfaces.push(fresh)
@@ -333,3 +425,47 @@ function read_operstate(name: str) -> bool:
             return state.as_str().equal("up") or state.as_str().equal("unknown")
         Option.none:
             return false
+
+
+## Negotiated link rate in Mb/s.  Wi-Fi, virtual interfaces, and some drivers
+## return EINVAL or -1; `-1` means unknown and the UI hides it.
+function read_link_speed(name: str) -> int:
+    var base = string.String.create()
+    defer: base.release()
+    base.assign("/sys/class/net/")
+    base.append(name)
+    base.append("/speed")
+    match io.read_first_line(base.as_str()):
+        Option.some as value:
+            var text = value.value
+            defer: text.release()
+            let speed = parse.parse_int(text.as_str())
+            if speed > 0 and speed <= 1000000 and has_device(name):
+                return speed
+        Option.none:
+            pass
+    return -1
+
+
+## A real NIC has a `device` link; a bridge, tunnel, or userspace WARP
+## interface does not.  Some virtual drivers still report a fake speed, so the
+## presence check matters more than the value.
+function has_device(name: str) -> bool:
+    var base = string.String.create()
+    defer: base.release()
+    base.assign("/sys/class/net/")
+    base.append(name)
+    base.append("/device/uevent")
+    match io.read_first_line(base.as_str()):
+        Option.some as value:
+            var text = value.value
+            text.release()
+            return true
+        Option.none:
+            return false
+
+
+function counter_delta(current: ulong, previous: ulong) -> ulong:
+    if current < previous:
+        return 0
+    return current - previous

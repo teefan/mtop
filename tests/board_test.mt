@@ -100,8 +100,54 @@ function test_trace_paths_are_orthogonal() -> void:
     expect(board.path_is_orthogonal(net.as_span()))
     let disk = board.disk_path()
     expect(board.path_is_orthogonal(disk.as_span()))
+    let swap = board.swap_path()
+    expect(board.path_is_orthogonal(swap.as_span()))
     let diagonal: array[rl.Vector3, 2] = (
         rl.Vector3(x = 0.0, y = 0.0, z = 0.0),
         rl.Vector3(x = 1.0, y = 0.0, z = 1.0),
     )
     expect(not board.path_is_orthogonal(diagonal.as_span()))
+
+
+@[test]
+function test_signal_bars() -> void:
+    expect_eq(board.signal_bars(0), 0)
+    expect_eq(board.signal_bars(-40), 5)
+    expect_eq(board.signal_bars(-55), 4)
+    expect_eq(board.signal_bars(-65), 3)
+    expect_eq(board.signal_bars(-75), 2)
+    expect_eq(board.signal_bars(-90), 1)
+
+
+@[test]
+function test_packet_levels() -> void:
+    expect_eq(board.packet_level(0.0), 0.0)
+    expect(board.packet_level(100.0) > 0.4)
+    expect(board.packet_level(10000.0) > 0.85)
+    expect(board.packet_level(1.0e9) <= 1.0)
+
+
+@[test]
+function test_disk_activity_levels() -> void:
+    expect_eq(board.activity_level(0.0), 0.0)
+    expect(board.activity_level(100.0) > 0.49)
+    expect(board.activity_level(10000.0) > 0.99)
+    expect_eq(board.queue_level(0), 0.0)
+    let half = board.queue_level(4)
+    expect(half > 0.49 and half < 0.51)
+    expect_eq(board.queue_level(99), 1.0)
+    expect_eq(board.latency_level(1.0), 0.0)
+    expect_eq(board.latency_level(100.0), 1.0)
+    let mid = board.latency_level(26.0)
+    expect(mid > 0.49 and mid < 0.51)
+
+
+@[test]
+function test_pulse_sizes() -> void:
+    expect_eq(board.pulse_size(0.0), 1.0)
+    let small = board.pulse_size(64.0)
+    let medium = board.pulse_size(1500.0)
+    let large = board.pulse_size(1048576.0)
+    expect(small >= 0.7 and small < medium)
+    expect(medium > 1.0 and medium < large)
+    expect(large <= 1.6)

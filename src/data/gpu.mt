@@ -22,7 +22,14 @@ import std.string as string
 const NVIDIA_QUERY: str = (
     "--query-gpu=name,utilization.gpu,utilization.memory,memory.used,"
     + "memory.total,temperature.gpu,clocks.sm,clocks.mem,power.draw,"
-    + "power.limit,fan.speed,utilization.encoder,utilization.decoder"
+    + "power.limit,fan.speed,utilization.encoder,utilization.decoder,"
+    + "pstate,pcie.link.gen.gpucurrent,pcie.link.gen.gpumax,"
+    + "pcie.link.width.current,pcie.link.width.max,power.draw.instant,"
+    + "clocks.max.graphics,clocks.max.memory,"
+    + "clocks_throttle_reasons.gpu_idle,"
+    + "clocks_throttle_reasons.sw_power_cap,"
+    + "clocks_throttle_reasons.sw_thermal_slowdown,"
+    + "clocks_throttle_reasons.hw_thermal_slowdown"
 )
 
 public enum GpuVendor: int
@@ -46,6 +53,18 @@ public struct GpuState:
     fan_percent: float
     encoder: float
     decoder: float
+    power_instant_w: float
+    pstate: int
+    pcie_gen: int
+    pcie_gen_max: int
+    pcie_width: int
+    pcie_width_max: int
+    clock_graphics_max_mhz: int
+    clock_memory_max_mhz: int
+    throttle_idle: bool
+    throttle_power: bool
+    throttle_thermal: bool
+    throttle_hw_thermal: bool
     valid: bool
     detected: bool
     countdown: int
@@ -73,6 +92,18 @@ extending GpuState:
             fan_percent = -1.0,
             encoder = -1.0,
             decoder = -1.0,
+            power_instant_w = -1.0,
+            pstate = 0,
+            pcie_gen = 0,
+            pcie_gen_max = 0,
+            pcie_width = 0,
+            pcie_width_max = 0,
+            clock_graphics_max_mhz = 0,
+            clock_memory_max_mhz = 0,
+            throttle_idle = false,
+            throttle_power = false,
+            throttle_thermal = false,
+            throttle_hw_thermal = false,
             valid = false,
             detected = false,
             countdown = 0,
@@ -91,6 +122,14 @@ extending GpuState:
         this.stream_buffer.release()
         this.name.release()
         this.card.release()
+
+    ## Idle is not a warning; power and thermal throttling are.
+    public function throttled() -> bool:
+        return (
+            this.throttle_power
+            or this.throttle_thermal
+            or this.throttle_hw_thermal
+        )
 
     public editable function refresh() -> void:
         if not this.detected:
@@ -363,18 +402,29 @@ function csv_int(text: str, fallback: int) -> int:
     return parse.parse_int(text)
 
 
+function csv_active(text: str) -> bool:
+    return text.equal("Active")
+
+
+## `P8` -> 8; anything else -> 0.
+public function parse_pstate(text: str) -> int:
+    if text.len < 2 or text.byte_at(0) != 'P':
+        return 0
+    return parse.parse_int(text[1..text.len])
+
+
 public function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
-    var fields = zero[array[str, 13]]
+    var fields = zero[array[str, 25]]
     var start: ptr_uint = 0
     var count: int = 0
-    while count < 13 and start <= line.len:
+    while count < 25 and start <= line.len:
         var stop = start
         while stop < line.len and line.byte_at(stop) != ',':
             stop += 1
         fields[count] = line[start..stop].trim_ascii_whitespace()
         count += 1
         start = stop + 1
-    if count < 13:
+    if count < 25:
         return false
     if state.name.len() == 0:
         state.name.assign(fields[0])
@@ -390,5 +440,17 @@ public function parse_nvidia_line(state: ref[GpuState], line: str) -> bool:
     state.fan_percent = csv_number(fields[10], -1.0)
     state.encoder = csv_number(fields[11], -1.0)
     state.decoder = csv_number(fields[12], -1.0)
+    state.pstate = parse_pstate(fields[13])
+    state.pcie_gen = csv_int(fields[14], 0)
+    state.pcie_gen_max = csv_int(fields[15], 0)
+    state.pcie_width = csv_int(fields[16], 0)
+    state.pcie_width_max = csv_int(fields[17], 0)
+    state.power_instant_w = csv_number(fields[18], -1.0)
+    state.clock_graphics_max_mhz = csv_int(fields[19], 0)
+    state.clock_memory_max_mhz = csv_int(fields[20], 0)
+    state.throttle_idle = csv_active(fields[21])
+    state.throttle_power = csv_active(fields[22])
+    state.throttle_thermal = csv_active(fields[23])
+    state.throttle_hw_thermal = csv_active(fields[24])
     state.valid = true
     return true

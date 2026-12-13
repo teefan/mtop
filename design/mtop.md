@@ -46,7 +46,7 @@ resize.
 | Config persistence | Yes | `~/.config/mtop/mtop.conf` |
 | Battery meter | Yes | header pill: percent, charge state, time left |
 | GPU card (optional) | Yes | NVIDIA streamed `nvidia-smi`; AMD sysfs; aggregate SM die |
-| 3D mainboard | Yes | MTop-only: core heat, DIMM fill, GPU die, live packets |
+| 3D mainboard | Yes | MTop-only: core heat, DIMM fill, GPU PCIe/SM die, Wi-Fi card, live packets |
 | Presets | Deferred | one clean default layout first |
 | Logs/update check | Out of scope | not a monitor decision |
 
@@ -120,19 +120,23 @@ line. This matches btop's method and is independent of sample interval.
 | CPU totals / cores | `/proc/stat` |
 | CPU model | `/proc/cpuinfo` |
 | CPU frequency | `/proc/cpuinfo`, `scaling_cur_freq` fallback |
-| CPU temperature | `/sys/class/hwmon/*/temp*_input` + `name` |
-| Memory / swap | `/proc/meminfo` |
+| CPU / board / DIMM / NVMe temperature, fan RPM | `/sys/class/hwmon/*` (`coretemp`, `asusec`, `jc42`, `nvme`) |
+| Memory / swap, dirty / writeback | `/proc/meminfo` |
+| Swap / page / reclaim activity | `/proc/vmstat` |
 | DIMM slots / modules | `/run/udev/data/+dmi:id` (world-readable udev DMI) |
 | Load / uptime | `/proc/loadavg`, `/proc/uptime` |
 | Network | `/proc/net/dev`, `operstate`, one `ip -o -4 addr` call |
+| Device interrupt deltas | `/proc/interrupts` |
+| Wi-Fi signal | `/proc/net/wireless` |
 | Disk capacity | `/proc/self/mounts` + `statvfs(3)` |
 | Drive model / bus | `/run/udev/data/b<major>:<minor>` (USB vs internal) |
-| Disk I/O | `/proc/diskstats` |
+| Disk I/O / IOPS / queue / await | `/proc/diskstats` |
+| NVMe link generation / width | `/sys/bus/pci/devices/*/current_link_*` |
 | Processes | `/proc/<pid>/{stat,status,comm,cmdline}` |
 | Users | `/etc/passwd` |
 | Battery | `/sys/class/power_supply/BAT*/` |
 | OS / kernel | `/etc/os-release`, `/proc/sys/kernel/osrelease` |
-| NVIDIA GPU | `nvidia-smi -lms 1000`, streamed; utilization, VRAM, clocks, power, fan, encoder/decoder |
+| NVIDIA GPU | `nvidia-smi -lms 1000`, streamed; utilization, VRAM, clocks, power, fan, encoder/decoder, PCIe link, P-state, throttle reasons |
 | AMD GPU | `/sys/class/drm/card*/device/` + hwmon |
 
 ## 5. Visual design
@@ -212,10 +216,14 @@ meaning.
   the package tint tracks `utilization.memory`. The eight-package fill is an
   aggregate gauge because the driver exposes no per-package VRAM counter.
   NVENC and NVDEC tiles light independently, a four-segment bar shows
-  `power.draw / power.limit`, and the fans use the measured `fan.speed`
-  (`0 %` is a real zero-fan stop). An empty machine shows the bare slot. The
-  hover reports SM, VRAM, clocks, power, fan, and encoder/decoder values; no
-  per-tensor-core activity is implied because `nvidia-smi` cannot report it.
+  `power.draw.instant / power.limit`, and the fans use the measured `fan.speed`
+  (`0 %` is a real zero-fan stop). A 16-lane PCIe strip on the card edge lights
+  the current link width in the current generation's color; the SM-lane
+  shimmer follows the graphics clock ratio. A red card outline appears when
+  power or thermal throttling is active. An empty machine shows the bare slot.
+  The hover reports SM, VRAM, current/max clocks, instant power, fan,
+  encoder/decoder, PCIe width/generation, and P-state; no per-tensor-core
+  activity is implied because `nvidia-smi` cannot report it.
 - **Storage** — the M.2 slots, a two-bay internal SATA cage, and a row of
   external USB enclosures.  Every cage is a wireframe shell with a solid fill
   block inside, so a drive visibly contains something; the block height and
@@ -223,13 +231,20 @@ meaning.
   bays show a dark cavity instead of a fake drive.  Drive grouping is by
   physical device: partitions sum, btrfs subvolumes count once, and USB-SATA
   bridges are classified external from their udev path even when the bridge
-  reports an ATA bus.  Disk read/write rates spawn packets along the
-  M.2 → PCH → CPU trace.
+  reports an ATA bus.  Per-drive IOPS drive the LEDs, queue depth adds marks,
+  and await colors the LED. Disk read/write rates spawn packets along the
+  M.2 → PCH → CPU trace. M.2 link bars and hover show the real PCIe width and
+  generation. Swap and writeback use a DIMM → PCH → M.2 path.
 - **Network** — an RJ45 cage, link LEDs, and the NIC. Download packets run from
-  the port toward the CPU; upload packets run the other way.
+  the port toward the CPU; upload packets run the other way. Packet rates drive
+  the LEDs, errors add a red blip, and the label shows the negotiated speed.
+  A real M.2 E-key Wi-Fi card appears when `/proc/net/wireless` has an
+  interface, with signal bars and an iwlwifi activity LED.
 - **Board details** — VRM heatsinks, 24-pin ATX, 8-pin EPS, chipset fan, CMOS
   cell, audio island, SATA/front-panel headers, mounting holes, silkscreen, and
-  a floor grid.
+  a floor grid. CPU/DIMM/NVMe/VRM/chipset tint and fan RPM come from hwmon; a
+  throttle delta flashes the CPU package, and audio interrupts pulse the audio
+  island.
 - **Traces** — every bus is Manhattan-routed in the gaps between components: a
   north channel between the DIMMs and the M.2/NIC row, a south channel between
   the DIMMs/CPU and the GPU/PCH, and vertical lanes beside the socket, VRM, and
@@ -248,7 +263,7 @@ meaning.
 - **Fill gauge** — DIMM fill is drawn as thin panels on all four faces plus a
   bright level edge, not a solid block, so a 30% stick does not look full from
   above.
-- **Hover** — a ray-box test over the CPU, DIMMs, GPU, PCH, M.2, SATA, USB,
+- **Hover** — a ray-box test over the CPU, DIMMs, GPU, PCH, M.2, SATA, USB, Wi-Fi,
   and LAN draws a highlight and a live tooltip.  The DDR4 tooltip reports the
   slot/module count; the storage groups report drive count, used/total, and
   fill percentage.
@@ -355,13 +370,18 @@ parser that hides the stall.
   bus classification and virtual-device filters.
 - `tests/dimm_test.mt` — populated/empty DIMM slots from a synthetic udev DMI
   record.
-- `tests/gpu_test.mt` — NVIDIA CSV telemetry and `[N/A]` sentinels.
+- `tests/sensors_test.mt` — hwmon label/index math, PCIe parsing, and live
+  discovery with a 0–200 °C range check.
+- `tests/irq_test.mt` — device interrupt classification and per-core deltas.
+- `tests/wireless_test.mt` — Wi-Fi link-quality parsing.
+- `tests/gpu_test.mt` — NVIDIA CSV telemetry, PCIe/P-state fields, and `[N/A]`
+  sentinels.
 - `tests/format_test.mt` — bytes, rates, durations, temperatures, percentages.
 - `tests/theme_test.mt` — btop theme parsing, hex colors, fallback.
 - `tests/config_test.mt` — defaults, unknown-key preservation, round trip.
 - `tests/history_test.mt` — ring-buffer ordering and min/max.
 - `tests/proc_test.mt` — CPU% math, sorting, tree flattening, filter match.
-- `tests/board_test.mt` — packet rate levels and path interpolation.
+- `tests/board_test.mt` — packet/activity levels, paths, signal bars, pulse size.
 - `tests/integration_test.mt` — a real two-sample `/proc` run.
 - `scripts/ui-tour.sh` — hidden-window screenshots, a dashboard soak, and a 3D
   mainboard soak.
@@ -369,7 +389,7 @@ parser that hides the stall.
 - The smoke line is machine-readable:
 
 ```
-mtop smoke frames=1800 samples=31 procs=580 first_ms=17.6 sample_ms=4.2 slow=0 theme=mtop
+mtop smoke frames=1800 samples=31 procs=600 first_ms=75.6 sample_ms=5.9 slow=0 theme=mtop
 ```
 
 The hidden smoke fails on an unparsable smoke line or a steady-state sample
