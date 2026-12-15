@@ -14,7 +14,7 @@ to call TopTea a daily-driver replacement for btop.
 
 | Request | Result |
 |---|---|
-| Study Veil / Silent Contact / Pearl | Read their source, gates, design docs, dogfooding notes, and the `mt-lang` review |
+| Study PeekTea / Silent Contact | Read their source, gates, design docs, dogfooding notes, and the `mt-lang` review |
 | Study btop source | Read `btop_shared.hpp`, `linux/btop_collect.cpp`, `btop_draw.cpp`, `btop_input.cpp`, themes, and the feature docs |
 | Design TopTea | `design/toptea.md`: parity matrix, architecture, visuals, data sources, testing, risks |
 | Build TopTea in Milk Tea + Raylib + Raygui | `src/` is 28 files, no hand-written C; `mtc build` emits the C |
@@ -101,7 +101,7 @@ Release build, 16-thread desktop, 32 GiB, discrete NVIDIA GPU, ~630 processes:
 | Visible 1600×1000 frame | 60 fps target, no observed drops in the tour |
 | Release binary | 2.5 MB |
 | RSS | ~285–300 MB |
-| btop / Veil comparison | Veil (Raylib + libuv + Mesa) measured **289 MB** RSS on the same machine |
+| btop / PeekTea comparison | PeekTea (Raylib + libuv + Mesa) measured **289 MB** RSS on the same machine |
 
 The RSS number is dominated by the Raylib/GL/Mesa/driver baseline, not by TopTea's
 model. TopTea's own steady-state data is a few hundred KiB of process rows, a few

@@ -2,7 +2,7 @@
 
 ## Upstream first
 
-TopTea is a first-party Milk Tea dogfooding project, like Veil, Pearl, and Silent
+TopTea is a first-party Milk Tea dogfooding project, like PeekTea and Silent
 Contact. When the app exposes a real gap in `mt-lang` or `std/`:
 
 1. Reproduce it with a minimal case and decide whether it is verifiable and

@@ -52,7 +52,7 @@ resize.
 
 ## 3. Why this is a good Milk Tea project
 
-TopTea is a first-party dogfooding project like Veil, Pearl, and Silent Contact.
+TopTea is a first-party dogfooding project like PeekTea and Silent Contact.
 It stresses different parts of the stack than a game:
 
 - heavy text parsing from `/proc` and `/sys` at a steady cadence;
@@ -408,7 +408,7 @@ over 40 ms; the UI tour additionally fails on a missing screenshot.
 ## 10. Feasibility
 
 **Verdict: high.** Every required data source is a stable Linux interface.
-Milk Tea already supplies the hard pieces used by Veil and Pearl: Raylib,
+Milk Tea already supplies the hard pieces used by PeekTea and Silent Contact: Raylib,
 Raygui, TTF atlases, `std.fs`, `std.app`, `std.vec`, `std.map`, `std.time`,
 `std.process`, real tests, and C FFI. The only new ABI surface is small
 (`statvfs`, `kill`, `open`/`pread`/`close`, `getpagesize`, `sysconf`), proven
@@ -432,7 +432,7 @@ Risks, in order:
    names are shown lossily rather than aborting a refresh.
 5. **Theme drift.** btop's theme key set can grow. Unknown keys are ignored and
    a missing key falls back to the built-in palette.
-6. **Wayland window control.** Same limitation as Veil: the compositor owns
+6. **Wayland window control.** Same limitation as PeekTea: the compositor owns
    placement. TopTea does not persist position, only size.
 
 The project deliberately does not promise btop's presets, logging, or update

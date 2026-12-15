@@ -359,7 +359,7 @@ On a 16-thread development desktop with 32 GiB RAM and a discrete NVIDIA GPU
 | First sample (identity + hwmon discovery + one slow read) | 29–80 ms |
 | Hidden frame rate | 400–600 fps dashboard, 160–670 fps mainboard |
 | Release binary | 2.5 MB |
-| RSS | ~285–300 MB (Raylib/Mesa/driver baseline; Veil measures 289 MB) |
+| RSS | ~285–300 MB (Raylib/Mesa/driver baseline; PeekTea measures 289 MB) |
 | Tests | 13 files, 63 tests, 0 failures |
 
 ## Status
