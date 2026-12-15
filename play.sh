@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and launch MTop.
+# Build and launch TopTea.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,7 +19,7 @@ for arg in "$@"; do
     esac
 done
 
-OUT="$ROOT/build/mtop-$PROFILE"
+OUT="$ROOT/build/toptea-$PROFILE"
 mkdir -p "$ROOT/build"
 BUILD_ARGS=()
 if [ "$REBUILD" = "1" ]; then

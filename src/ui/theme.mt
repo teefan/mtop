@@ -64,10 +64,10 @@ extending ThemeLibrary:
     public editable function reload() -> void:
         this.release()
         this.loaded = true
-        this.add_builtin("mtop", "")
-        var mtop_dir = theme_directory("mtop")
-        this.scan_directory(mtop_dir.as_str())
-        mtop_dir.release()
+        this.add_builtin("toptea", "")
+        var toptea_dir = theme_directory("toptea")
+        this.scan_directory(toptea_dir.as_str())
+        toptea_dir.release()
         var btop_dir = theme_directory("btop")
         this.scan_directory(btop_dir.as_str())
         btop_dir.release()
@@ -132,7 +132,7 @@ extending ThemeLibrary:
 
     public editable function theme_for(name: str) -> Theme:
         var theme = default_theme()
-        if name.equal("mtop"):
+        if name.equal("toptea"):
             return theme
         let found = this.name_index(name)
         if found >= 0:
@@ -146,7 +146,7 @@ extending ThemeLibrary:
 
     editable function step_name(current: str, delta: int) -> string.String:
         if this.names.len() == 0:
-            return string.String.from_str("mtop")
+            return string.String.from_str("toptea")
         let found = this.name_index(current)
         var target: int = 0
         if found >= 0:
@@ -160,7 +160,7 @@ extending ThemeLibrary:
                 return string.String.from_str(item.value.as_str())
             Option.none:
                 pass
-        return string.String.from_str("mtop")
+        return string.String.from_str("toptea")
 
     public editable function previous(current: str) -> string.String:
         return this.step_name(current, -1)

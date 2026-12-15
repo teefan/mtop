@@ -16,7 +16,7 @@ public function header(
     bounds: rl.Rectangle,
     snapshot: ref[sample.Snapshot],
 ) -> void:
-    font.draw(font.TextSize.lg, "MTOP", bounds.x, bounds.y + 4.0, palette.accent)
+    font.draw(font.TextSize.lg, "TOPTEA", bounds.x, bounds.y + 4.0, palette.accent)
     font.draw(
         font.TextSize.xs,
         "SYSTEM MONITOR",
@@ -230,7 +230,7 @@ public function help_overlay(
     rl.draw_rectangle_rounded(bounds, 0.03, 12, palette.panel)
     rl.draw_rectangle_rounded_lines_ex(bounds, 0.03, 12, 1.0, palette.border_bright)
     font.draw(
-        font.TextSize.lg, "MTop help", bounds.x + 28.0, bounds.y + 22.0, palette.accent
+        font.TextSize.lg, "TopTea help", bounds.x + 28.0, bounds.y + 22.0, palette.accent
     )
     font.draw(
         font.TextSize.xs,
@@ -307,7 +307,7 @@ public function help_overlay(
     ry += 28.0
     font.draw(
         font.TextSize.xs,
-        "MTop reads /proc and /sys; it never writes to the monitored system.",
+        "TopTea reads /proc and /sys; it never writes to the monitored system.",
         right_x,
         ry,
         palette.dim,

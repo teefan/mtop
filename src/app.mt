@@ -60,7 +60,7 @@ extending App:
         themes.reload()
         var initial_theme = settings.theme.as_str()
         if not themes.has(initial_theme):
-            initial_theme = "mtop"
+            initial_theme = "toptea"
         var app = App(
             snapshot = sample.Snapshot.create(),
             view = view.State.create(),
@@ -82,9 +82,11 @@ extending App:
             slow_samples = 0,
             started = false,
             gui_theme_name = string.String.create(),
-            screenshot_frame = libc.parse_int(env_or("MT_MTOP_SCREENSHOT_FRAME", "0")),
+            screenshot_frame = libc.parse_int(
+                env_or("MT_TOPTEA_SCREENSHOT_FRAME", "0")
+            ),
             screenshot_path = string.String.from_str(
-                env_or("MT_MTOP_SCREENSHOT_PATH", "")
+                env_or("MT_TOPTEA_SCREENSHOT_PATH", "")
             ),
             screenshot_done = false,
             window_configured = false,
@@ -97,7 +99,7 @@ extending App:
         app.view.mainboard = settings.mainboard
         app.view.sort = sort_from(settings.proc_sort.as_str())
         app.view.reverse = settings.proc_reverse
-        match env.get("MT_MTOP_UI_OVERLAY"):
+        match env.get("MT_TOPTEA_UI_OVERLAY"):
             Option.some as value:
                 if value.value.equal("help"):
                     app.view.overlay = view.Overlay.help
@@ -107,29 +109,29 @@ extending App:
                     app.view.overlay = view.Overlay.signal
             Option.none:
                 pass
-        match env.get("MT_MTOP_UI_FILTER"):
+        match env.get("MT_TOPTEA_UI_FILTER"):
             Option.some as value:
                 app.view.set_filter(value.value)
             Option.none:
                 pass
-        match env.get("MT_MTOP_UI_TREE"):
+        match env.get("MT_TOPTEA_UI_TREE"):
             Option.some as value:
                 if value.value.equal("1"):
                     app.view.tree = true
             Option.none:
                 pass
-        match env.get("MT_MTOP_UI_MAINBOARD"):
+        match env.get("MT_TOPTEA_UI_MAINBOARD"):
             Option.some as value:
                 if value.value.equal("1"):
                     app.view.mainboard = true
             Option.none:
                 pass
-        app.board_state.yaw = env_float("MT_MTOP_UI_BOARD_YAW", app.board_state.yaw)
+        app.board_state.yaw = env_float("MT_TOPTEA_UI_BOARD_YAW", app.board_state.yaw)
         app.board_state.pitch = env_float(
-            "MT_MTOP_UI_BOARD_PITCH", app.board_state.pitch
+            "MT_TOPTEA_UI_BOARD_PITCH", app.board_state.pitch
         )
         app.board_state.distance = env_float(
-            "MT_MTOP_UI_BOARD_DIST", app.board_state.distance
+            "MT_TOPTEA_UI_BOARD_DIST", app.board_state.distance
         )
         return app
 
@@ -573,7 +575,7 @@ extending App:
 
         font.draw(
             font.TextSize.xs,
-            "Themes are read from MTop and btop theme directories.",
+            "Themes are read from TopTea and btop theme directories.",
             bounds.x + 26.0,
             y,
             this.palette.dim,
@@ -694,7 +696,7 @@ extending App:
         var smoke = string.String.create()
         defer: smoke.release()
         smoke.append_format(
-            f"mtop smoke frames=#{this.frames} samples=#{this.samples}"
+            f"toptea smoke frames=#{this.frames} samples=#{this.samples}"
         )
         smoke.append_format(f" procs=#{procs}")
         smoke.append_format(f" first_ms=#{this.first_sample_ms:.2}")

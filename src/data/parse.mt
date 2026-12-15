@@ -124,7 +124,7 @@ public function parse_int(text: str) -> int:
 
 
 ## Decimal float parse: sign, digits, optional fraction, optional exponent.
-## This is intentionally smaller than `strtod`; every value MTop parses is a
+## This is intentionally smaller than `strtod`; every value TopTea parses is a
 ## simple kernel/`nvidia-smi` number, never a locale-formatted one.
 public function parse_double(text: str) -> double:
     var index: ptr_uint = 0

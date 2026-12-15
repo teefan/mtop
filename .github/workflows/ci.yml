@@ -82,5 +82,5 @@ jobs:
               export MTC_BIN="/opt/mtc/mtc-${MTC_VERSION}-linux-x86_64/bin/mtc"
               "$MTC_BIN" version
               xvfb-run -a -s "-screen 0 1600x1000x24" \
-                ./scripts/ui-tour.sh /tmp/mtop-ui-tour
+                ./scripts/ui-tour.sh /tmp/toptea-ui-tour
           INNER

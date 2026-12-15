@@ -40,11 +40,11 @@ if [ "$RELEASE" = "1" ]; then
 fi
 
 if [ "$FULL" = "1" ]; then
-    WORK="$(mktemp -d "${TMPDIR:-/tmp}/mtop-gate-XXXXXX")"
+    WORK="$(mktemp -d "${TMPDIR:-/tmp}/toptea-gate-XXXXXX")"
     trap 'rm -rf "$WORK"' EXIT
-    "$MTC_BIN" build . --profile "$PROFILE" -o "$WORK/mtop"
-    MT_MTOP_SMOKE_FRAMES=600 "$WORK/mtop" --no-config >"$WORK/smoke.log" 2>&1
-    grep -q "mtop smoke frames=" "$WORK/smoke.log" || {
+    "$MTC_BIN" build . --profile "$PROFILE" -o "$WORK/toptea"
+    MT_TOPTEA_SMOKE_FRAMES=600 "$WORK/toptea" --no-config >"$WORK/smoke.log" 2>&1
+    grep -q "toptea smoke frames=" "$WORK/smoke.log" || {
         cat "$WORK/smoke.log" >&2
         exit 1
     }
@@ -52,7 +52,7 @@ if [ "$FULL" = "1" ]; then
         cat "$WORK/smoke.log" >&2
         exit 1
     }
-    cat "$WORK/smoke.log" | grep "mtop smoke"
+    cat "$WORK/smoke.log" | grep "toptea smoke"
 fi
 
-echo "mtop gate OK ($PROFILE)"
+echo "toptea gate OK ($PROFILE)"

@@ -1,7 +1,7 @@
 ## Persistent settings.
 ##
 ## The file is intentionally boring: `key=value`, comments preserved, unknown
-## keys preserved.  A newer MTop must not erase a setting it does not know yet.
+## keys preserved.  A newer TopTea must not erase a setting it does not know yet.
 
 import data.parse as parse
 import std.env as env
@@ -42,7 +42,7 @@ public struct Config:
 extending Config:
     public static function defaults() -> Config:
         return Config(
-            theme = string.String.from_str("mtop"),
+            theme = string.String.from_str("toptea"),
             interval_ms = DEFAULT_INTERVAL_MS,
             graph_seconds = DEFAULT_GRAPH_SECONDS,
             proc_tree = false,
@@ -214,7 +214,7 @@ extending Config:
         ))
 
 
-## `$XDG_CONFIG_HOME/mtop/mtop.conf`, then `$HOME/.config/mtop/mtop.conf`.
+## `$XDG_CONFIG_HOME/toptea/toptea.conf`, then `$HOME/.config/toptea/toptea.conf`.
 public function default_path() -> string.String:
     var base = string.String.create()
     var found = false
@@ -236,9 +236,9 @@ public function default_path() -> string.String:
     if not found:
         base.release()
         return string.String.create()
-    var directory = path.join(base.as_str(), "mtop")
+    var directory = path.join(base.as_str(), "toptea")
     base.release()
-    let file = path.join(directory.as_str(), "mtop.conf")
+    let file = path.join(directory.as_str(), "toptea.conf")
     directory.release()
     return file
 

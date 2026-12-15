@@ -1,24 +1,24 @@
-# MTop
+# TopTea
 
-[![CI](https://github.com/teefan/mtop/actions/workflows/ci.yml/badge.svg)](https://github.com/teefan/mtop/actions/workflows/ci.yml)
+[![CI](https://github.com/teefan/toptea/actions/workflows/ci.yml/badge.svg)](https://github.com/teefan/toptea/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **A native Linux system monitor, on par with btop and built for a real window.**
 
-MTop shows CPU, memory, disks, network, processes, battery, and NVIDIA/AMD GPU
+TopTea shows CPU, memory, disks, network, processes, battery, and NVIDIA/AMD GPU
 telemetry in one dense, keyboard-and-mouse Raylib window. It is written in
 **[Milk Tea](https://github.com/teefan/mt-lang) 0.31.1** and compiled to C; there
 is no hand-written C in the app. Source and releases:
-<https://github.com/teefan/mtop>.
+<https://github.com/teefan/toptea>.
 
-![MTop](docs/mtop.png)
+![TopTea](docs/toptea.png)
 
 *The default 1600×1000 view: total CPU with a 60-second graph, per-core heat,
 memory and swap, network up/down, disk capacity and I/O, and a sortable process
 table with a live inspector. The bar at the top is the machine, not the
 terminal.*
 
-![MTop 3D mainboard](docs/mainboard.png)
+![TopTea 3D mainboard](docs/mainboard.png)
 
 *The 3D mainboard (`M`): a wireframe CPU package with one hot die per core,
 real DIMM slots, a PCIe card with a live SM-lane die and fans, M.2 and SATA
@@ -28,7 +28,7 @@ along the network and storage traces.*
 ## Why another monitor?
 
 btop is excellent, but it is a terminal program: braille cells, a fixed cell
-grid, and keyboard-first interaction. MTop keeps every btop decision — the same
+grid, and keyboard-first interaction. TopTea keeps every btop decision — the same
 `/proc` truth, the same process controls, the same themes — and spends the GUI
 budget on things a terminal cannot do:
 
@@ -41,7 +41,7 @@ budget on things a terminal cannot do:
 - **drop-in btop `.theme` import**;
 - a native options panel and a 60-second config.
 
-The parity matrix is in [`design/mtop.md`](design/mtop.md), the feasibility
+The parity matrix is in [`design/toptea.md`](design/toptea.md), the feasibility
 report is in [`design/feasibility.md`](design/feasibility.md), and the board
 activity data map is in [`design/mainboard-activity.md`](design/mainboard-activity.md).
 
@@ -78,7 +78,7 @@ activity data map is in [`design/mainboard-activity.md`](design/mainboard-activi
   orthogonally routed board traces. Drag to orbit, wheel to zoom, hover a
   component for live details.
 - **Battery** — percentage, charge state, and time remaining in the header pill.
-- **Themes** — built-in *mtop* palette plus every btop/bpytop theme in the
+- **Themes** — built-in *toptea* palette plus every btop/bpytop theme in the
   standard directories.
 - **Read-only by default** — the only writes are your own config and an explicit
   signal you send from the inspector.
@@ -168,19 +168,19 @@ Supported platform: **Linux only**. There is no Windows or macOS target.
 ```bash
 ./scripts/install.sh                 # build and install to ~/.local
 ./scripts/install.sh --uninstall     # remove those files
-./scripts/package-release.sh         # write dist/mtop-0.1.0-linux-x86_64.tar.gz
+./scripts/package-release.sh         # write dist/toptea-0.1.0-linux-x86_64.tar.gz
 ```
 
-The installer copies the release binary to `~/.local/bin/mtop` and adds the
+The installer copies the release binary to `~/.local/bin/toptea` and adds the
 desktop entry and scalable icon. It never calls `sudo`; set `PREFIX` for a
 different install root, or use `--skip-build` with an existing
-`build/mtop-release` / `MTOP_BIN`. The release package includes the binary,
+`build/toptea-release` / `TOPTEA_BIN`. The release package includes the binary,
 README, changelog, license, desktop entry, and icon, plus a SHA-256 checksum.
 
 ## CLI
 
 ```text
-mtop [options]
+toptea [options]
 
   --config PATH       configuration file
   --no-config         do not load the config file
@@ -197,7 +197,7 @@ mtop [options]
 Headless runs never map a window and print one machine-readable line:
 
 ```text
-mtop smoke frames=1800 samples=31 procs=628 first_ms=29.3 sample_ms=7.3 slow=0 theme=mtop
+toptea smoke frames=1800 samples=31 procs=628 first_ms=29.3 sample_ms=7.3 slow=0 theme=toptea
 ```
 
 `first_ms` is the one-time identity pass over every PID, hwmon discovery, and
@@ -282,7 +282,7 @@ still passes.
 | `src/ui/` | Theme, fonts, layout, cards, process table, chrome, draw helpers |
 | `src/ui/board.mt` | The 3D mainboard scene, camera, packets, HUD, hover |
 | `tests/` | 13 files / 63 tests: parsers, DIMM inventory, sensors, interrupts, wireless, drive classification, disk/network activity, GPU telemetry and clients, format, history, proc, theme, config, board math, real `/proc` |
-| `design/mtop.md` | Parity matrix, architecture, visual and data design |
+| `design/toptea.md` | Parity matrix, architecture, visual and data design |
 | `design/feasibility.md` | Feasibility report, Milk Tea findings, gaps, effort |
 | `design/mainboard-activity.md` | Board activity sources, animation mapping, roadmap |
 | `scripts/check-toolchain.sh` | Pin, check, lint, format, tests, hidden smoke |
@@ -300,7 +300,7 @@ still passes.
 
 ## Themes
 
-MTop reads the same theme files as btop and bpytop:
+TopTea reads the same theme files as btop and bpytop:
 
 ```ini
 theme[main_bg]="#121212"
@@ -312,13 +312,13 @@ theme[hi_fg]="#37d2cf"
 
 Search order:
 
-1. `$XDG_CONFIG_HOME/mtop/themes` / `~/.config/mtop/themes`
+1. `$XDG_CONFIG_HOME/toptea/themes` / `~/.config/toptea/themes`
 2. `$XDG_CONFIG_HOME/btop/themes` / `~/.config/btop/themes`
 3. `/usr/local/share/btop/themes`
 4. `/usr/share/btop/themes`
 
-The built-in **mtop** theme is always present. Theme selection is persisted in
-`~/.config/mtop/mtop.conf`; unknown keys are preserved on save. The options
+The built-in **toptea** theme is always present. Theme selection is persisted in
+`~/.config/toptea/toptea.conf`; unknown keys are preserved on save. The options
 panel (`O`) changes the theme, sample interval, history window, tree, inspector,
 mainboard, and pause state live. The window size is saved on a normal
 interactive exit and restored on the next launch (clamped to the 1100×700
@@ -329,9 +329,9 @@ minimum).
 ```bash
 mtc test tests
 ./scripts/check-toolchain.sh
-./scripts/ui-tour.sh /tmp/mtop-ui-tour
-./scripts/board-angles.sh /tmp/mtop-angles
-MTOP_DOCS=1 ./scripts/ui-tour.sh /tmp/mtop-ui-tour
+./scripts/ui-tour.sh /tmp/toptea-ui-tour
+./scripts/board-angles.sh /tmp/toptea-angles
+TOPTEA_DOCS=1 ./scripts/ui-tour.sh /tmp/toptea-ui-tour
 ```
 
 Thirteen test files cover synthetic `/proc` fixtures, DIMM inventory and drive
@@ -346,7 +346,7 @@ The UI tour is hidden-window only. It captures main, mainboard, help, options,
 signal, filter, and tree screens; then runs a 1,800-frame dashboard soak and a
 1,800-frame 3D soak, failing if a steady-state sample exceeds the 40 ms budget.
 `scripts/board-angles.sh` captures the 3D board from the front, left, right,
-back, top, and low angles. `MTOP_DOCS=1` refreshes the images under `docs/`.
+back, top, and low angles. `TOPTEA_DOCS=1` refreshes the images under `docs/`.
 
 ## Measured
 
@@ -386,7 +386,7 @@ On a 16-thread development desktop with 32 GiB RAM and a discrete NVIDIA GPU
 - [ ] Process presets and saved layouts
 - [ ] Mouse-drag column resizing
 
-MTop is a first-party Milk Tea dogfooding project. Language and library gaps
+TopTea is a first-party Milk Tea dogfooding project. Language and library gaps
 found while building it are reported and fixed upstream where sensible; the
 compiler emits all C. The open findings are in
 [`design/feasibility.md`](design/feasibility.md).
@@ -400,4 +400,4 @@ the process sampler, the GPU streams, or the 3D board. Security reports follow
 
 ## License
 
-MTop is released under the [MIT License](LICENSE).
+TopTea is released under the [MIT License](LICENSE).

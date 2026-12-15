@@ -2,7 +2,7 @@
 ##
 ## The SMBIOS table itself is root-only.  udev exports the same
 ## `MEMORY_DEVICE_*` properties into `/run/udev/data/+dmi:id`, which is
-## world-readable, so MTop can show the real slot count and module sizes
+## world-readable, so TopTea can show the real slot count and module sizes
 ## without privilege.  When the record is absent the inventory stays unknown
 ## and the board keeps its four-slot schematic.
 

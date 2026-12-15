@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify the pinned Milk Tea toolchain and everything MTop depends on.
+# Verify the pinned Milk Tea toolchain and everything TopTea depends on.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,12 +45,12 @@ done
 "$MTC_BIN" format src tests --check
 "$MTC_BIN" test tests
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/mtop-toolchain-XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/toptea-toolchain-XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-"$MTC_BIN" build . --profile debug -o "$WORK/mtop"
+"$MTC_BIN" build . --profile debug -o "$WORK/toptea"
 if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    MT_MTOP_SMOKE_FRAMES=300 "$WORK/mtop" >"$WORK/smoke.log" 2>&1
-    grep -q "mtop smoke frames=" "$WORK/smoke.log" || {
+    MT_TOPTEA_SMOKE_FRAMES=300 "$WORK/toptea" >"$WORK/smoke.log" 2>&1
+    grep -q "toptea smoke frames=" "$WORK/smoke.log" || {
         cat "$WORK/smoke.log" >&2
         fail "hidden-window smoke produced no smoke line"
     }

@@ -1,4 +1,4 @@
-# MTop house style: 88 columns.  The selection mirrors the compiler repo's
+# TopTea house style: 88 columns.  The selection mirrors the compiler repo's
 # correctness-first default, with `line-too-long` added because the house
 # limit is part of the gate.  Style preferences stay opt-in.
 max_line_length: 88

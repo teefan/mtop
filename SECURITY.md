@@ -1,8 +1,8 @@
 # Security policy
 
-MTop is a system monitor. It reads `/proc`, `/sys`, udev data, `/etc/passwd`,
+TopTea is a system monitor. It reads `/proc`, `/sys`, udev data, `/etc/passwd`,
 and user configuration/theme files. It has no network code, telemetry, or
-background service. The only writes are the user's `mtop.conf` and theme/config
+background service. The only writes are the user's `toptea.conf` and theme/config
 files; the only process control is the explicit TERM / KILL / STOP / CONT action
 for the selected PID.
 

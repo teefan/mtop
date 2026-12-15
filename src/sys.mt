@@ -73,7 +73,7 @@ public function page_size() -> ulong:
 
 
 ## `sysconf(_SC_CLK_TCK)`.  glibc's constant is 2; anything else is a kernel
-## MTop does not target.  The fallback is the historical 100 Hz.
+## TopTea does not target.  The fallback is the historical 100 Hz.
 public function clock_ticks() -> ulong:
     let value = linux.sysconf(2)
     if value <= 0:

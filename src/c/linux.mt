@@ -1,4 +1,4 @@
-## The only raw C surface MTop needs beyond std/c.
+## The only raw C surface TopTea needs beyond std/c.
 ##
 ## `statvfs` fills a caller-owned buffer whose layout is declared in `sys.mt`.
 ## The buffer is passed as `ptr[void]` so the C compiler does not see a second

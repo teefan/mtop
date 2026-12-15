@@ -18,7 +18,7 @@ usage() {
 usage: ./scripts/install.sh [--uninstall] [--skip-build]
 
   PREFIX=...          install root (default: ~/.local)
-  --skip-build        use MTOP_BIN or the existing build/mtop-release
+  --skip-build        use TOPTEA_BIN or the existing build/toptea-release
   --uninstall         remove the installed binary, desktop entry, and icon
 EOF
 }
@@ -34,30 +34,30 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$UNINSTALL" = "1" ]; then
-    rm -f "$BIN_DIR/mtop" "$APP_DIR/mtop.desktop" "$ICON_DIR/mtop.svg"
-    echo "removed MTop from $PREFIX"
+    rm -f "$BIN_DIR/toptea" "$APP_DIR/toptea.desktop" "$ICON_DIR/toptea.svg"
+    echo "removed TopTea from $PREFIX"
     exit 0
 fi
 
-BIN="${MTOP_BIN:-}"
+BIN="${TOPTEA_BIN:-}"
 if [ -z "$BIN" ]; then
-    if [ "$SKIP_BUILD" = "1" ] && [ -x "$ROOT/build/mtop-release" ]; then
-        BIN="$ROOT/build/mtop-release"
+    if [ "$SKIP_BUILD" = "1" ] && [ -x "$ROOT/build/toptea-release" ]; then
+        BIN="$ROOT/build/toptea-release"
     else
         # shellcheck disable=SC1091
         source "$ROOT/toolchain.env"
-        TMP="$(mktemp -d "${TMPDIR:-/tmp}/mtop-install-XXXXXX")"
+        TMP="$(mktemp -d "${TMPDIR:-/tmp}/toptea-install-XXXXXX")"
         trap 'rm -rf "$TMP"' EXIT
-        "$MTC_BIN" build "$ROOT" --profile release -o "$TMP/mtop"
-        BIN="$TMP/mtop"
+        "$MTC_BIN" build "$ROOT" --profile release -o "$TMP/toptea"
+        BIN="$TMP/toptea"
     fi
 fi
 
 [ -x "$BIN" ] || { echo "install.sh: not executable: $BIN" >&2; exit 1; }
 
-install -Dm755 "$BIN" "$BIN_DIR/mtop"
-install -Dm644 "$ROOT/packaging/mtop.desktop" "$APP_DIR/mtop.desktop"
-install -Dm644 "$ROOT/packaging/mtop.svg" "$ICON_DIR/mtop.svg"
+install -Dm755 "$BIN" "$BIN_DIR/toptea"
+install -Dm644 "$ROOT/packaging/toptea.desktop" "$APP_DIR/toptea.desktop"
+install -Dm644 "$ROOT/packaging/toptea.svg" "$ICON_DIR/toptea.svg"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
@@ -66,7 +66,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
-echo "installed MTop to $PREFIX"
-echo "  $BIN_DIR/mtop"
-echo "  $APP_DIR/mtop.desktop"
-echo "  $ICON_DIR/mtop.svg"
+echo "installed TopTea to $PREFIX"
+echo "  $BIN_DIR/toptea"
+echo "  $APP_DIR/toptea.desktop"
+echo "  $ICON_DIR/toptea.svg"

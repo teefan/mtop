@@ -57,7 +57,7 @@ function test_default_theme() -> void:
 function test_btop_theme() -> void:
     var file = string.String.create()
     defer: file.release()
-    match fs.create_temporary_file_in_system_temp("mtop-theme-", ".theme"):
+    match fs.create_temporary_file_in_system_temp("toptea-theme-", ".theme"):
         Result.success as payload:
             file = payload.value
         Result.failure as failure:

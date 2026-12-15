@@ -1,6 +1,6 @@
 ## Real TTF text at exact UI sizes.
 ##
-## Raygui's built-in font is a 10-pixel ASCII bitmap.  MTop loads Inter at every
+## Raygui's built-in font is a 10-pixel ASCII bitmap.  TopTea loads Inter at every
 ## size it draws (12/14/16/24/32) so labels and table rows stay crisp, and
 ## registers the 16-pixel regular face with Raygui so widgets use the same
 ## face.
@@ -132,7 +132,7 @@ public function ensure() -> void:
             _: TextSize.xl
         var loaded = false
 
-        match env.get("MTOP_FONT"):
+        match env.get("TOPTEA_FONT"):
             Option.some as value:
                 if value.value.len > 0:
                     loaded = try_load(size, value.value, codepoint_ptr, count)

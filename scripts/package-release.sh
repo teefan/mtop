@@ -14,7 +14,7 @@ source "$ROOT/toolchain.env"
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/package.toml" | head -n1)"
 OUT="${1:-$ROOT/dist}"
-NAME="mtop-$VERSION-linux-x86_64"
+NAME="toptea-$VERSION-linux-x86_64"
 STAGE="$OUT/$NAME"
 
 [ -x "$MTC_BIN" ] || {
@@ -31,17 +31,17 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/share/applications"
 mkdir -p "$STAGE/share/icons/hicolor/scalable/apps"
 
-echo "building mtop $VERSION with $("$MTC_BIN" version)"
+echo "building toptea $VERSION with $("$MTC_BIN" version)"
 (
     cd "$ROOT"
-    "$MTC_BIN" build . --profile release -o "$STAGE/mtop"
+    "$MTC_BIN" build . --profile release -o "$STAGE/toptea"
 )
-chmod 755 "$STAGE/mtop"
-rm -f "$STAGE/mtop.mtdbg.json"
+chmod 755 "$STAGE/toptea"
+rm -f "$STAGE/toptea.mtdbg.json"
 
 cp "$ROOT/README.md" "$ROOT/CHANGELOG.md" "$ROOT/LICENSE" "$STAGE/"
-cp "$ROOT/packaging/mtop.desktop" "$STAGE/share/applications/"
-cp "$ROOT/packaging/mtop.svg" "$STAGE/share/icons/hicolor/scalable/apps/"
+cp "$ROOT/packaging/toptea.desktop" "$STAGE/share/applications/"
+cp "$ROOT/packaging/toptea.svg" "$STAGE/share/icons/hicolor/scalable/apps/"
 
 tar -C "$OUT" -czf "$OUT/$NAME.tar.gz" "$NAME"
 (

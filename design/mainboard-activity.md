@@ -2,7 +2,7 @@
 
 **Status:** design + tier 1 + tier 2 + tier 3 implementation
 **Scope:** what the 3D board can animate from real Linux telemetry, and how
-**Related:** [`mtop.md`](mtop.md), [`feasibility.md`](feasibility.md), `AGENTS.md`
+**Related:** [`toptea.md`](toptea.md), [`feasibility.md`](feasibility.md), `AGENTS.md`
 
 ## 1. Why this exists
 
@@ -30,7 +30,7 @@ data. A sensor that is absent hides; a schematic aggregate is labelled as such.
    stay out.
 3. **No UI file I/O.** `src/ui/` draws from the immutable `Snapshot`. All reads
    live in `src/data/`.
-4. **Cheap and cached.** Reuse files MTop already reads. Cache sysfs paths at
+4. **Cheap and cached.** Reuse files TopTea already reads. Cache sysfs paths at
    discovery time; use fixed buffers for per-sample sensor reads.
 5. **Non-blocking.** Never spawn a process on the frame path. The NVIDIA
    telemetry and client streams are long-lived children; their stdout is read

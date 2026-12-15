@@ -10,7 +10,7 @@ import std.string as string
 function test_defaults() -> void:
     var settings = config.Config.defaults()
     defer: settings.release()
-    expect_eq(settings.theme.as_str(), "mtop")
+    expect_eq(settings.theme.as_str(), "toptea")
     expect_eq(settings.interval_ms, 1000)
     expect_eq(settings.graph_seconds, 60)
     expect(settings.proc_reverse)
@@ -69,7 +69,7 @@ function test_clamps() -> void:
 function test_round_trip_keeps_unknown() -> void:
     var file = string.String.create()
     defer: file.release()
-    match fs.create_temporary_file_in_system_temp("mtop-config-", ".conf"):
+    match fs.create_temporary_file_in_system_temp("toptea-config-", ".conf"):
         Result.success as payload:
             file = payload.value
         Result.failure as failure:

@@ -1,4 +1,4 @@
-# MTop — a native Linux system monitor in Milk Tea
+# TopTea — a native Linux system monitor in Milk Tea
 
 **Status:** design + v0.1 implementation
 **Stack:** Milk Tea 0.31.1 → C → Raylib + Raygui, Linux only
@@ -6,7 +6,7 @@
 
 ## 1. Product statement
 
-MTop is a fast, native, keyboard-and-mouse system monitor for Linux. It shows
+TopTea is a fast, native, keyboard-and-mouse system monitor for Linux. It shows
 the same truth btop shows — CPU, memory, disks, network, processes, battery,
 GPU — but in a real GPU-rendered window instead of a terminal cell grid.
 
@@ -21,7 +21,7 @@ resize.
 
 ## 2. Feature parity
 
-| btop feature | MTop v0.1 | Notes |
+| btop feature | TopTea v0.1 | Notes |
 |---|---|---|
 | Total CPU graph | Yes | 60 s history, pixel area, no hover readout yet |
 | Per-core usage | Yes | Responsive heat grid, max/avg labels |
@@ -43,16 +43,16 @@ resize.
 | Mouse support | Yes | rows, headers, buttons, wheel, options |
 | Themes | Yes | built-in + **btop `.theme` import** |
 | Options UI | Yes | live settings overlay |
-| Config persistence | Yes | `~/.config/mtop/mtop.conf` |
+| Config persistence | Yes | `~/.config/toptea/toptea.conf` |
 | Battery meter | Yes | header pill: percent, charge state, time left |
 | GPU card (optional) | Yes | NVIDIA streamed `nvidia-smi`; AMD sysfs; aggregate SM die |
-| 3D mainboard | Yes | MTop-only: core heat, DIMM fill, GPU PCIe/SM die, Wi-Fi card, live packets |
+| 3D mainboard | Yes | TopTea-only: core heat, DIMM fill, GPU PCIe/SM die, Wi-Fi card, live packets |
 | Presets | Deferred | one clean default layout first |
 | Logs/update check | Out of scope | not a monitor decision |
 
 ## 3. Why this is a good Milk Tea project
 
-MTop is a first-party dogfooding project like Veil, Pearl, and Silent Contact.
+TopTea is a first-party dogfooding project like Veil, Pearl, and Silent Contact.
 It stresses different parts of the stack than a game:
 
 - heavy text parsing from `/proc` and `/sys` at a steady cadence;
@@ -147,7 +147,7 @@ line. This matches btop's method and is independent of sample interval.
 
 ```
 ┌ header ───────────────────────────────────────────────────────────────┐
-│ MTOP  hostname · Arch Linux · kernel  CPU 62°C PWR 84% 2h10m 14:32:07 │
+│ TOPTEA  hostname · Arch Linux · kernel  CPU 62°C PWR 84% 2h10m 14:32:07 │
 ├───────────────────────────────────────┬───────────────────────────────┤
 │ CPU                                    │ MEMORY                        │
 │  big total graph + live stat strip     │  used / available meters      │
@@ -319,24 +319,24 @@ rectangles handle table rows and headers so selection stays exact.
 
 ### 7.1 btop theme import
 
-MTop parses the same `theme[key]="#RRGGBB"` files btop and bpytop use. It
+TopTea parses the same `theme[key]="#RRGGBB"` files btop and bpytop use. It
 searches:
 
-1. `$XDG_CONFIG_HOME/mtop/themes` / `$HOME/.config/mtop/themes`
+1. `$XDG_CONFIG_HOME/toptea/themes` / `$HOME/.config/toptea/themes`
 2. `$XDG_CONFIG_HOME/btop/themes` / `$HOME/.config/btop/themes`
 3. `/usr/local/share/btop/themes`
 4. `/usr/share/btop/themes`
 
-Known keys map onto the MTop palette; unknown keys are ignored. This makes
-every btop theme a drop-in MTop theme. The built-in `mtop` palette is always
+Known keys map onto the TopTea palette; unknown keys are ignored. This makes
+every btop theme a drop-in TopTea theme. The built-in `toptea` palette is always
 present; any other name resolves to a btop theme file.
 
 ### 7.2 Config
 
-Plain `key=value` at `$XDG_CONFIG_HOME/mtop/mtop.conf`:
+Plain `key=value` at `$XDG_CONFIG_HOME/toptea/toptea.conf`:
 
 ```ini
-theme=mtop
+theme=toptea
 interval_ms=1000
 graph_seconds=60
 proc_tree=false
@@ -399,7 +399,7 @@ than hiding the stall in a faster parser.
 - The smoke line is machine-readable:
 
 ```
-mtop smoke frames=1800 samples=31 procs=600 first_ms=75.6 sample_ms=5.9 slow=0 theme=mtop
+toptea smoke frames=1800 samples=31 procs=600 first_ms=75.6 sample_ms=5.9 slow=0 theme=toptea
 ```
 
 The hidden smoke fails on an unparsable smoke line or a steady-state sample
@@ -423,7 +423,7 @@ Risks, in order:
    cleanly. Only aggregate utilization is guaranteed: the SM lane grid is
    schematic, and per-SM/per-tensor counters are not part of the public
    consumer interface.
-3. **DIMM inventory.** SMBIOS is root-only. MTop reads the world-readable udev
+3. **DIMM inventory.** SMBIOS is root-only. TopTea reads the world-readable udev
    DMI record; when udev is absent the board keeps its four-slot schematic and
    the tooltip omits the slot line. USB-SATA bridges are classified external
    from the udev path because their `ID_BUS` can still say `ata`.
@@ -433,7 +433,7 @@ Risks, in order:
 5. **Theme drift.** btop's theme key set can grow. Unknown keys are ignored and
    a missing key falls back to the built-in palette.
 6. **Wayland window control.** Same limitation as Veil: the compositor owns
-   placement. MTop does not persist position, only size.
+   placement. TopTea does not persist position, only size.
 
 The project deliberately does not promise btop's presets, logging, or update
 check in v0.1. Those are not monitor decisions; the parity table is explicit.

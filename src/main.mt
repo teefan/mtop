@@ -1,9 +1,9 @@
-## MTop entry point: CLI, window flags, and the `std.app` shell.
+## TopTea entry point: CLI, window flags, and the `std.app` shell.
 ##
-## Headless smoke: MT_MTOP_SMOKE_FRAMES=1800 mtop
-## Screenshot:      MT_MTOP_SCREENSHOT_FRAME=30 MT_MTOP_SCREENSHOT_PATH=/tmp/mtop.png
+## Headless smoke: MT_TOPTEA_SMOKE_FRAMES=1800 toptea
+## Screenshot:      MT_TOPTEA_SCREENSHOT_FRAME=30 MT_TOPTEA_SCREENSHOT_PATH=/tmp/toptea.png
 
-import app as mtop
+import app as toptea
 import config
 import std.app as sapp
 import std.env as env
@@ -14,9 +14,9 @@ import std.string as string
 
 
 function print_usage() -> void:
-    io.print_line("MTop - native Linux system monitor")
+    io.print_line("TopTea - native Linux system monitor")
     io.print_line("")
-    io.print_line("Usage: mtop [options]")
+    io.print_line("Usage: toptea [options]")
     io.print_line("")
     io.print_line("Options:")
     io.print_line("  --config PATH       configuration file")
@@ -32,7 +32,7 @@ function print_usage() -> void:
     io.print_line("")
     io.print_line("Keys: F1 help, O options, T tree, S sort, R reverse,")
     io.print_line("      Space pause, / filter, K signals, N interface, Q quit.")
-    io.print_line("Data comes from /proc and /sys. MTop is read-only unless a")
+    io.print_line("Data comes from /proc and /sys. TopTea is read-only unless a")
     io.print_line("signal is sent from the inspector or the signal menu.")
 
 
@@ -57,7 +57,7 @@ function main(args: span[str]) -> int:
             print_usage()
             return 0
         else if arg.equal("-V") or arg.equal("--version"):
-            io.print_line(f"mtop #{mtop.VERSION}")
+            io.print_line(f"toptea #{toptea.VERSION}")
             return 0
         else if arg.equal("--no-config"):
             use_config = false
@@ -66,48 +66,48 @@ function main(args: span[str]) -> int:
         else if arg.equal("--config"):
             index += 1
             if index >= args.len:
-                io.print_line("mtop: --config needs a path")
+                io.print_line("toptea: --config needs a path")
                 return 2
             config_path.release()
             config_path.assign(unsafe: read(args.data + index))
         else if arg.equal("--theme"):
             index += 1
             if index >= args.len:
-                io.print_line("mtop: --theme needs a name")
+                io.print_line("toptea: --theme needs a name")
                 return 2
             theme_override.assign(unsafe: read(args.data + index))
         else if arg.equal("--interval"):
             index += 1
             if index >= args.len:
-                io.print_line("mtop: --interval needs milliseconds")
+                io.print_line("toptea: --interval needs milliseconds")
                 return 2
             interval_override = libc.parse_int(unsafe: read(args.data + index))
         else if arg.equal("--smoke"):
             index += 1
             if index >= args.len:
-                io.print_line("mtop: --smoke needs a frame count")
+                io.print_line("toptea: --smoke needs a frame count")
                 return 2
             headless_override = libc.parse_int(unsafe: read(args.data + index))
             hidden = true
         else if arg.equal("--screenshot"):
             index += 1
             if index >= args.len:
-                io.print_line("mtop: --screenshot needs a path")
+                io.print_line("toptea: --screenshot needs a path")
                 return 2
             screenshot_path.assign(unsafe: read(args.data + index))
             hidden = true
         else if arg.equal("--screenshot-frame"):
             index += 1
             if index >= args.len:
-                io.print_line("mtop: --screenshot-frame needs a number")
+                io.print_line("toptea: --screenshot-frame needs a number")
                 return 2
             screenshot_frame = libc.parse_int(unsafe: read(args.data + index))
         else if arg.len > 1 and arg.byte_at(0) == 45:
-            io.print_line(f"mtop: unknown option #{arg}")
+            io.print_line(f"toptea: unknown option #{arg}")
             print_usage()
             return 2
         else:
-            io.print_line(f"mtop: unexpected argument #{arg}")
+            io.print_line(f"toptea: unexpected argument #{arg}")
             print_usage()
             return 2
         index += 1
@@ -121,27 +121,27 @@ function main(args: span[str]) -> int:
         settings.interval_ms = config.clamp_interval(interval_override)
 
     if screenshot_path.len() > 0:
-        let _ = env.set("MT_MTOP_SCREENSHOT_PATH", screenshot_path.as_str(), 1)
+        let _ = env.set("MT_TOPTEA_SCREENSHOT_PATH", screenshot_path.as_str(), 1)
         var frame_buffer: str_buffer[16]
         frame_buffer.assign_format(f"#{screenshot_frame}")
-        let _ = env.set("MT_MTOP_SCREENSHOT_FRAME", frame_buffer.as_str(), 1)
+        let _ = env.set("MT_TOPTEA_SCREENSHOT_FRAME", frame_buffer.as_str(), 1)
 
     var window_w = settings.window_w
     var window_h = settings.window_h
-    match env.get("MT_MTOP_WINDOW_W"):
+    match env.get("MT_TOPTEA_WINDOW_W"):
         Option.some as value:
             if value.value.len > 0:
                 window_w = libc.parse_int(value.value)
         Option.none:
             pass
-    match env.get("MT_MTOP_WINDOW_H"):
+    match env.get("MT_TOPTEA_WINDOW_H"):
         Option.some as value:
             if value.value.len > 0:
                 window_h = libc.parse_int(value.value)
         Option.none:
             pass
-    var app_config = sapp.AppConfig.create(window_w, window_h, "MTop")
-    app_config.env_var = "MT_MTOP_SMOKE_FRAMES"
+    var app_config = sapp.AppConfig.create(window_w, window_h, "TopTea")
+    app_config.env_var = "MT_TOPTEA_SMOKE_FRAMES"
     app_config.fixed_dt = 1.0 / 60.0
     app_config.target_fps = 60
     if headless_override > 0:
@@ -162,12 +162,12 @@ function main(args: span[str]) -> int:
         )
     rl.set_trace_log_level(int<-rl.TraceLogLevel.LOG_WARNING)
 
-    var app = mtop.App.create(settings, config_path.as_str())
-    return sapp.run[mtop.App](
+    var app = toptea.App.create(settings, config_path.as_str())
+    return sapp.run[toptea.App](
         app_config,
         ref_of(app),
-        mtop.latch,
-        mtop.step,
-        mtop.draw,
-        mtop.finish,
+        toptea.latch,
+        toptea.step,
+        toptea.draw,
+        toptea.finish,
     )

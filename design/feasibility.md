@@ -1,14 +1,14 @@
-# MTop feasibility report
+# TopTea feasibility report
 
 **Date:** 2026-12-12
-**Verdict:** **Feasible, and already demonstrated.** MTop v0.1 builds, samples a
+**Verdict:** **Feasible, and already demonstrated.** TopTea v0.1 builds, samples a
 real machine, renders a full Raylib/Raygui UI, manages processes, imports btop
 themes, passes its tests, and stays under a 10 ms steady-state sample on a
 ~600-process desktop.
 
 This report is the honest engineering answer, not a pitch. It covers what was
 proven, what is still missing, the Milk Tea gaps found, and the remaining work
-to call MTop a daily-driver replacement for btop.
+to call TopTea a daily-driver replacement for btop.
 
 ## 1. What was requested and what was delivered
 
@@ -16,8 +16,8 @@ to call MTop a daily-driver replacement for btop.
 |---|---|
 | Study Veil / Silent Contact / Pearl | Read their source, gates, design docs, dogfooding notes, and the `mt-lang` review |
 | Study btop source | Read `btop_shared.hpp`, `linux/btop_collect.cpp`, `btop_draw.cpp`, `btop_input.cpp`, themes, and the feature docs |
-| Design MTop | `design/mtop.md`: parity matrix, architecture, visuals, data sources, testing, risks |
-| Build MTop in Milk Tea + Raylib + Raygui | `src/` is 28 files, no hand-written C; `mtc build` emits the C |
+| Design TopTea | `design/toptea.md`: parity matrix, architecture, visuals, data sources, testing, risks |
+| Build TopTea in Milk Tea + Raylib + Raygui | `src/` is 28 files, no hand-written C; `mtc build` emits the C |
 | Linux only | Linux ABI bridge only |
 | Report feasibility | This document |
 
@@ -36,13 +36,13 @@ $ mtc test tests
 10 test file(s), 0 failed
 
 $ mtc build . --profile release
-built . -> build/mtop-release      # 2.5 MB binary
+built . -> build/toptea-release      # 2.5 MB binary
 
-$ MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
-mtop smoke frames=1800 samples=31 procs=580 first_ms=17.55 sample_ms=4.21 slow=0 theme=mtop
+$ MT_TOPTEA_SMOKE_FRAMES=1800 ./build/toptea-release
+toptea smoke frames=1800 samples=31 procs=580 first_ms=17.55 sample_ms=4.21 slow=0 theme=toptea
 
-$ MT_MTOP_UI_MAINBOARD=1 MT_MTOP_SMOKE_FRAMES=1800 ./build/mtop-release
-mtop smoke frames=1800 samples=31 procs=580 first_ms=18.01 sample_ms=4.45 slow=0 theme=mtop
+$ MT_TOPTEA_UI_MAINBOARD=1 MT_TOPTEA_SMOKE_FRAMES=1800 ./build/toptea-release
+toptea smoke frames=1800 samples=31 procs=580 first_ms=18.01 sample_ms=4.45 slow=0 theme=toptea
 ```
 
 The hidden-window tour captures main, mainboard, help, options, signal, filter,
@@ -55,7 +55,7 @@ six-angle mainboard QA is in `docs/mainboard-*.png` and is reproducible with
 Legend: **Yes** = implemented and visible in v0.1; **Partial** = present but
 with a known gap; **Deferred** = not in v0.1.
 
-| btop capability | MTop | Notes |
+| btop capability | TopTea | Notes |
 |---|---|---|
 | Total CPU graph | Yes | 60 s, pixel-resolution area, hover readout not yet |
 | Per-core usage | Yes | Heat grid with percentage per core |
@@ -79,11 +79,11 @@ with a known gap; **Deferred** = not in v0.1.
 | Mouse support | Yes | Rows, headers, wheel, buttons, overlays |
 | Themes | Yes | Built-in + every btop `.theme` file |
 | Options UI | Yes | Live theme/interval/history/tree/details/pause |
-| Config | Yes | `~/.config/mtop/mtop.conf`, unknown keys kept |
+| Config | Yes | `~/.config/toptea/toptea.conf`, unknown keys kept |
 | Battery | Yes | `/sys/class/power_supply` |
 | NVIDIA GPU | Yes | Streamed `nvidia-smi -lms 1000`; utilization, VRAM, clocks, power, fan, encoder/decoder |
 | AMD GPU | Partial | sysfs path implemented, not verified on AMD hardware |
-| 3D mainboard | Yes (MTop-only) | Core heat, DIMM slots, drive cages, GPU die/VRAM/power, fans, network/disk packets, hover |
+| 3D mainboard | Yes (TopTea-only) | Core heat, DIMM slots, drive cages, GPU die/VRAM/power, fans, network/disk packets, hover |
 | Presets | Deferred | Not in v0.1 |
 | Logging / update check | Deferred | Deliberately out of scope |
 | Mouse drag column resize | Deferred | Not in v0.1 |
@@ -103,8 +103,8 @@ Release build, 16-thread desktop, 32 GiB, discrete NVIDIA GPU, ~630 processes:
 | RSS | ~285–300 MB |
 | btop / Veil comparison | Veil (Raylib + libuv + Mesa) measured **289 MB** RSS on the same machine |
 
-The RSS number is dominated by the Raylib/GL/Mesa/driver baseline, not by MTop's
-model. MTop's own steady-state data is a few hundred KiB of process rows, a few
+The RSS number is dominated by the Raylib/GL/Mesa/driver baseline, not by TopTea's
+model. TopTea's own steady-state data is a few hundred KiB of process rows, a few
 4 KiB histories, and the font atlases. A 30 MB RSS target is not achievable for
 any Raylib app on this Mesa stack; the useful target is the app's delta, and
 that is small.
@@ -124,10 +124,10 @@ project; the open ones are reported rather than worked around silently.
 
 The findings themselves were first verified against 0.29.9 and are retained as
 the historical record. 0.30.0/0.30.1 tightened const-storage borrows and the C
-warning gate; MTop's only impact was `SYSTEM_FONTS.as_span()` in
+warning gate; TopTea's only impact was `SYSTEM_FONTS.as_span()` in
 `src/ui/font.mt`, fixed by copying the constant to a local array before taking
 its span. 0.30.2/0.30.3 tightened diagnostics only; 0.31.0 added
-`const_span[T]` and 0.31.1 added parallel split builds, both with a clean MTop
+`const_span[T]` and 0.31.1 added parallel split builds, both with a clean TopTea
 gate.
 
 ### 5.1 `#` is the interpolation marker, not a literal
@@ -164,7 +164,7 @@ the payload. **Status:** partly fixed; the remaining form is covered by 5.9.
 
 An `external function` declared with `path: cstr` still accepts a `str`
 argument in `mtc check`; the C compiler then rejects the call
-(`incompatible type for argument 1 ... mt_str` vs `const char *`). MTop builds
+(`incompatible type for argument 1 ... mt_str` vs `const char *`). TopTea builds
 a `str_buffer` and passes `as_cstr()` at the call site.
 **Suggestion:** reject a `str` argument at a `cstr` parameter in check, or
 apply the documented `as cstr` projection at external call sites too.
@@ -181,7 +181,7 @@ in `parse.unescape_mount` therefore builds a `String`.
 ### 5.6 No public `kill` in `std.process`
 
 `std.process` has `ChildProcess.kill`, but a monitor needs `kill(pid, sig)` for
-a PID it did not spawn. MTop binds `kill(2)` directly in `src/c/linux.mt`.
+a PID it did not spawn. TopTea binds `kill(2)` directly in `src/c/linux.mt`.
 **Suggestion:** add a one-function `std.process.signal(pid, sig)`.
 **Status:** open in 0.29.9.
 
@@ -196,8 +196,8 @@ would not require the target to exist. **Status:** open in 0.29.9.
 `mtc lint --init` writes a config that selects every rule, including the style
 hints (`prefer-inline-if`, `prefer-struct-with`, ...). The compiler repository's
 checked-in `.mt-lint.yml` selects only the correctness rules, and the manual
-says style rules are opt-in. MTop now uses the correctness-first select list
-plus `line-too-long` for its 88-column rule. **Status:** the MTop config is
+says style rules are opt-in. TopTea now uses the correctness-first select list
+plus `line-too-long` for its 88-column rule. **Status:** the TopTea config is
 fixed; the `--init`/manual mismatch is open upstream.
 
 ### 5.9 Format interpolation accepts a matched `Option` aggregate
@@ -230,7 +230,7 @@ from the output. **Status:** open in 0.29.9.
 
 Two concurrent `mtc test tests` runs see each other's generated
 `tests/__mt_test_runner_<pid>.mt`, and one run can report five test files
-instead of seven. MTop's own fixtures no longer share fixed temp filenames, but
+instead of seven. TopTea's own fixtures no longer share fixed temp filenames, but
 the runner still writes into the test tree. **Suggestion:** put the runner in
 the build cache or exclude it from test discovery. **Status:** open in 0.29.9.
 
@@ -245,7 +245,7 @@ the build cache or exclude it from test discovery. **Status:** open in 0.29.9.
 | DIMM inventory | SMBIOS is root-only | read the world-readable udev DMI record; fall back to the four-slot schematic |
 | USB-SATA bridges | A bridge can report `ID_BUS=ata` | classify from the udev `ID_PATH`; USB is the external signal |
 | GPU stream child on crash | A stray `nvidia-smi` could remain | normal exit kills it; add a crash-cleanup note |
-| Wayland placement | Compositor owns window position | MTop does not persist position |
+| Wayland placement | Compositor owns window position | TopTea does not persist position |
 | Signals need permission | Cannot signal another user's process as a normal user | show the failure toast; sudo is not attempted |
 | Containers/cgroups | Process list is the host PID namespace | group-by-cgroup is a v0.2 feature |
 | Tree ordering | Roots sorted by the active column; no collapse-all | add `C` collapse-all and saved expansion |
@@ -270,7 +270,7 @@ machine and one laptop for QA. The core monitor is already usable today.
 
 ## 8. Conclusion
 
-MTop is not a prototype that might become a monitor. It is a working monitor:
+TopTea is not a prototype that might become a monitor. It is a working monitor:
 it reads the same Linux interfaces btop reads, renders at 60 fps in a real
 window, controls processes, imports btop themes, and its steady-state sampling
 is faster than the original design budget. It also goes beyond btop's terminal

@@ -1,6 +1,6 @@
-# Contributing to MTop
+# Contributing to TopTea
 
-Thanks for helping. MTop is a Linux system monitor written in Milk Tea, a
+Thanks for helping. TopTea is a Linux system monitor written in Milk Tea, a
 compiler that emits C. The monitor is read-only by default: it reads `/proc`,
 `/sys`, udev data, and configuration files, and writes only its own config.
 The TERM / KILL / STOP / CONT controls send real POSIX signals, but only after
@@ -8,7 +8,7 @@ an explicit user action.
 
 ## Before you start
 
-- Read [`README.md`](README.md), [`design/mtop.md`](design/mtop.md), and
+- Read [`README.md`](README.md), [`design/toptea.md`](design/toptea.md), and
   [`design/mainboard-activity.md`](design/mainboard-activity.md).
 - Keep the data and UI layers separate. `src/data/` parses and samples; it must
   not import `std.raylib`, `std.raygui`, or any UI module. `src/ui/` draws from
@@ -26,7 +26,7 @@ an explicit user action.
 
 ## Toolchain
 
-MTop is pinned to Milk Tea 0.31.1 in [`toolchain.env`](toolchain.env). Install
+TopTea is pinned to Milk Tea 0.31.1 in [`toolchain.env`](toolchain.env). Install
 the compiler from the public
 [v0.31.1 release](https://github.com/teefan/mt-lang/releases/tag/v0.31.1):
 
@@ -50,7 +50,7 @@ The check runs `mtc check -Werror`, lint, format, the in-language tests, a build
 and a hidden-window smoke when a display is available. For UI changes, also run:
 
 ```bash
-./scripts/ui-tour.sh /tmp/mtop-ui-tour
+./scripts/ui-tour.sh /tmp/toptea-ui-tour
 ```
 
 The tour is hidden-window only and uses its own output directory, so it is safe
@@ -58,7 +58,7 @@ on a live desktop.
 
 ## Upstream first
 
-MTop dogfoods Milk Tea. If the app exposes a real gap in the compiler or `std/`:
+TopTea dogfoods Milk Tea. If the app exposes a real gap in the compiler or `std/`:
 
 1. Reproduce it with a minimal case and decide whether it is verifiable and
    sensible to fix upstream.
